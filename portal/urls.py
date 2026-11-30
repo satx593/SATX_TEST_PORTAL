@@ -8,6 +8,7 @@ urlpatterns = [
     path('trainer/students/', views.admin_students, name='trainer_students'),
     path('admin/courses/', views.admin_courses, name='admin_courses'),
     path('admin/batches/', views.admin_batches, name='admin_batches'),
+    path('trainer/batches/', views.admin_batches, name='trainer_batches'),
     path('admin/audit-logs/', views.admin_audit_logs, name='admin_audit_logs'),
     path('admin/retake-requests/', views.admin_retakes, name='admin_retakes'),
     path('admin/leaderboard/', views.admin_leaderboard, name='admin_leaderboard'),

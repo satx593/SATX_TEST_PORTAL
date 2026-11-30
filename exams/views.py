@@ -1,9 +1,13 @@
 import json
 import io
 import os
+import random
 import tempfile
+from collections import OrderedDict
+from urllib.parse import quote
 from decimal import Decimal
 from django.shortcuts import render, redirect, get_object_or_404
+from django.urls import reverse
 from django.contrib import messages
 from django.http import JsonResponse, HttpResponse
 from django.conf import settings
@@ -325,6 +329,21 @@ def question_bank(request):
                 return redirect(referer)
             return redirect('question_bank')
 
+        elif action == 'set_correct_option':
+            q_id = request.POST.get('question_id')
+            corr_letter = request.POST.get('correct_option', '').strip().upper()
+            q = get_object_or_404(visible_questions, id=q_id)
+            for opt in q.options.all():
+                opt.is_correct = (opt.option_letter.upper() == corr_letter)
+                opt.save(update_fields=['is_correct'])
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.POST.get('is_ajax') == 'true':
+                return JsonResponse({'success': True, 'question_id': q.id, 'correct_option': corr_letter})
+            messages.success(request, f"Question #{q.id} correct answer set to Option {corr_letter}.")
+            referer = request.META.get('HTTP_REFERER')
+            if referer:
+                return redirect(referer)
+            return redirect('question_bank')
+
         elif action == 'bulk_delete_questions':
             q_ids = request.POST.getlist('question_ids')
             deleted_count, _ = visible_questions.filter(id__in=q_ids).delete()
@@ -336,8 +355,18 @@ def question_bank(request):
     q_diff = request.GET.get('diff')
     q_course = request.GET.get('course')
     q_query = request.GET.get('q')
+    q_pdf = request.GET.get('pdf')
 
-    questions = visible_questions.filter(is_approved=True).select_related('course').prefetch_related('options').order_by('id')
+    all_approved = visible_questions.filter(is_approved=True)
+    pdf_sources = (
+        all_approved.exclude(pdf_name='')
+        .exclude(pdf_name__isnull=True)
+        .values_list('pdf_name', flat=True)
+        .distinct()
+        .order_by('pdf_name')
+    )
+
+    questions = all_approved.select_related('course', 'pdf_import').prefetch_related('options').order_by('id')
     if q_type:
         questions = questions.filter(question_type=q_type)
     if q_diff:
@@ -346,12 +375,66 @@ def question_bank(request):
         questions = questions.filter(course_id=int(q_course))
     if q_query:
         questions = questions.filter(question_text__icontains=q_query)
+    if q_pdf:
+        if q_pdf == '__manual__':
+            questions = questions.filter(Q(pdf_name='') | Q(pdf_name__isnull=True))
+        else:
+            questions = questions.filter(pdf_name=q_pdf)
+
+    # Group questions by PDF so each PDF is cleanly separated with its own header and #1..#N numbering
+    grouped_questions = OrderedDict()
+    for q in questions:
+        grp_key = q.pdf_name.strip() if q.pdf_name else '__manual__'
+        if grp_key not in grouped_questions:
+            grouped_questions[grp_key] = {
+                'key': grp_key,
+                'pdf_name': q.pdf_name.strip() if q.pdf_name else '',
+                'title': q.pdf_name.strip() if q.pdf_name else 'Manual / Direct Entry Questions',
+                'is_pdf': bool(q.pdf_name),
+                'course': q.course,
+                'questions': []
+            }
+        grouped_questions[grp_key]['questions'].append(q)
 
     return render(request, 'trainer/question_bank.html', {
         'questions': questions,
+        'grouped_questions': list(grouped_questions.values()),
+        'pdf_sources': pdf_sources,
+        'selected_pdf': q_pdf or '',
         'courses': handled_courses,
         'selected_course': q_course,
         'has_handled_courses': handled_courses.exists(),
+        'total_questions_count': questions.count(),
+    })
+
+
+@trainer_required
+@require_POST
+def set_question_correct_option(request, question_id):
+    """Directly select and update the correct option for an MCQ question from the Question Bank."""
+    q = get_object_or_404(request.user.get_visible_questions(), id=question_id)
+    corr_letter = request.POST.get('correct_option', '').strip().upper()
+
+    if corr_letter not in ['A', 'B', 'C', 'D', 'E', 'F']:
+        return JsonResponse({'success': False, 'error': 'Invalid option letter'}, status=400)
+
+    found = False
+    for opt in q.options.all():
+        is_curr = (opt.option_letter.upper() == corr_letter)
+        if opt.is_correct != is_curr:
+            opt.is_correct = is_curr
+            opt.save(update_fields=['is_correct'])
+        if is_curr:
+            found = True
+
+    if not found:
+        return JsonResponse({'success': False, 'error': f"Option {corr_letter} not found for Question {q.id}"}, status=404)
+
+    return JsonResponse({
+        'success': True,
+        'question_id': q.id,
+        'correct_option': corr_letter,
+        'message': f"Option {corr_letter} set as correct answer"
     })
 
 
@@ -477,9 +560,12 @@ def pdf_import(request):
             messages.error(request, "Please upload a valid PDF document.")
             return redirect('pdf_import')
 
+        pdf_orig_name = os.path.basename(getattr(pdf_file, 'name', 'Uploaded_Document.pdf'))
         # Create import record using existing remote storage
         import_rec = PDFQuestionImport.objects.create(
             trainer=request.user,
+            course=course,
+            pdf_name=pdf_orig_name,
             pdf_file=pdf_file,
             status='PENDING'
         )
@@ -539,11 +625,13 @@ def pdf_import(request):
                 q = Question.objects.create(
                     question_type='MCQ_SINGLE',
                     course=course,
-                    topic='PDF Import',
+                    topic=item.get('topic') or f"PDF: {pdf_orig_name}",
                     question_text=item['text'],
                     marks=item.get('marks', 1),
                     created_by=request.user,
-                    is_approved=False
+                    is_approved=False,
+                    pdf_import=import_rec,
+                    pdf_name=pdf_orig_name
                 )
 
                 corr_letter = item.get('correct_answer')
@@ -602,6 +690,12 @@ def pdf_review(request, import_id=0):
     if not request.user.is_super_admin:
         pending_questions = pending_questions.filter(Q(created_by=request.user) | Q(course__in=visible_courses)).distinct()
 
+    import_record = None
+    if import_id and import_id != 0:
+        import_record = PDFQuestionImport.objects.filter(id=import_id).first()
+        if import_record:
+            pending_questions = pending_questions.filter(pdf_import=import_record)
+
     if request.method == 'POST':
         action = request.POST.get('action')
         if action == 'approve_single':
@@ -626,6 +720,11 @@ def pdf_review(request, import_id=0):
             q.save()
             messages.success(request, "Question approved into Question Bank with verified options.")
 
+            # If import has no more pending questions, mark it APPROVED
+            if import_record and not Question.objects.filter(pdf_import=import_record, is_approved=False).exists():
+                import_record.status = 'APPROVED'
+                import_record.save()
+
         elif action in ('delete_single', 'reject_single', 'cancel_single'):
             q_id = request.POST.get('question_id')
             q = get_object_or_404(Question, id=q_id, created_by=request.user, is_approved=False)
@@ -637,12 +736,21 @@ def pdf_review(request, import_id=0):
             for q in pending_questions:
                 q.is_approved = True
                 q.save()
+            if import_record:
+                import_record.status = 'APPROVED'
+                import_record.save()
+                messages.success(request, f"Approved all {count} questions from '{import_record.pdf_name}' into Question Bank.")
+                return redirect(f"{reverse('question_bank')}?pdf={quote(import_record.pdf_name)}")
             messages.success(request, f"Approved all {count} questions into Question Bank.")
             return redirect('question_bank')
 
         elif action in ('delete_all', 'cancel_all', 'reject_all', 'discard_all'):
             count = pending_questions.count()
             pending_questions.delete()
+            if import_record:
+                import_record.status = 'FAILED'
+                import_record.error_message = 'Discarded by trainer'
+                import_record.save()
             messages.success(request, f"Cancelled and deleted all {count} pending questions from approval queue.")
             return redirect('question_bank')
 
@@ -652,21 +760,23 @@ def pdf_review(request, import_id=0):
 
     return render(request, 'trainer/pdf_review.html', {
         'pending_questions': pending_questions,
-        'import_id': import_id
+        'import_id': import_id,
+        'import_record': import_record,
     })
 
 
 @trainer_required
 def create_exam(request):
-    """Exam scheduler and question picker isolated to trainer's handled courses."""
+    """Exam scheduler and question picker supporting multi-course, specific student targeting, and PDF-separated questions."""
     courses = request.user.get_handled_courses().filter(is_active=True)
     batches = request.user.get_handled_batches().filter(is_active=True)
     approved_questions = request.user.get_visible_questions().filter(is_approved=True).select_related('course')
+    visible_students = request.user.get_visible_students().select_related('student_profile', 'student_profile__course', 'student_profile__batch').order_by('first_name', 'username')
 
     if request.method == 'POST':
         title = request.POST.get('title', '').strip()
         description = request.POST.get('description', '').strip()
-        course_id = request.POST.get('course')
+        course_ids = request.POST.getlist('courses') or request.POST.getlist('course')
         batch_id = request.POST.get('batch')
         exam_type = request.POST.get('exam_type', 'MCQ')
         duration = int(request.POST.get('duration_minutes', 60))
@@ -674,11 +784,18 @@ def create_exam(request):
         start_time = request.POST.get('start_time')
         end_time = request.POST.get('end_time')
         is_proctored = request.POST.get('is_proctored') == 'on'
+        shuffle_questions = request.POST.get('shuffle_questions', 'on') == 'on'
         status = request.POST.get('status', 'PUBLISHED')
+        target_type = request.POST.get('target_type', 'ALL').strip().upper()
+        selected_student_ids = request.POST.getlist('selected_students')
 
         selected_q_ids = request.POST.getlist('selected_questions')
 
-        course = get_object_or_404(courses, id=course_id)
+        # Determine primary course and all selected courses
+        selected_courses = courses.filter(id__in=course_ids)
+        if not selected_courses.exists():
+            selected_courses = courses[:1]
+        primary_course = selected_courses.first()
         batch = batches.filter(id=batch_id).first() if batch_id else None
 
         # Preserve exact question sequence from the form (matches PDF extraction order)
@@ -691,9 +808,10 @@ def create_exam(request):
         exam = Exam.objects.create(
             title=title,
             description=description,
-            course=course,
+            course=primary_course,
             batch=batch,
             exam_type=exam_type,
+            target_type='SPECIFIC' if (target_type == 'SPECIFIC' and selected_student_ids) else 'ALL',
             duration_minutes=duration,
             total_marks=total_marks or 100,
             pass_marks=pass_marks,
@@ -702,31 +820,54 @@ def create_exam(request):
             status=status,
             created_by=request.user,
             is_proctored=is_proctored,
-            shuffle_questions=False,
+            shuffle_questions=shuffle_questions,
             shuffle_options=False
         )
+        exam.courses.set(selected_courses)
 
         for idx, q in enumerate(ordered_questions, start=1):
             ExamQuestion.objects.create(exam=exam, question=q, order=idx, marks=q.marks)
 
         # Assign to students:
-        # If batch is specified, assign to students of that batch
-        # If no batch, assign to ALL students enrolled in this course
-        if batch:
-            target_students = batch.students.all()
+        # 1) If Specific Students selected, assign ONLY to those chosen students
+        if exam.target_type == 'SPECIFIC' and selected_student_ids:
+            target_users = User.objects.filter(id__in=selected_student_ids, role='STUDENT')
+            for stu in target_users:
+                ExamAssignment.objects.get_or_create(exam=exam, student=stu)
+        # 2) If All candidates, assign to batch students (if batch specified) or all enrolled students across selected courses
+        elif batch:
+            for student_profile in batch.students.all():
+                ExamAssignment.objects.get_or_create(exam=exam, student=student_profile.user)
         else:
-            target_students = course.students.all()
+            for c in selected_courses:
+                for student_profile in c.students.all():
+                    ExamAssignment.objects.get_or_create(exam=exam, student=student_profile.user)
 
-        for student_profile in target_students:
-            ExamAssignment.objects.get_or_create(exam=exam, student=student_profile.user)
-
-        messages.success(request, f"Exam '{title}' created and published successfully for {course.code}!")
+        course_codes = ", ".join([c.code for c in selected_courses])
+        messages.success(request, f"Exam '{title}' created and published successfully for {course_codes}!")
         return redirect('trainer_dashboard')
+
+    # Group questions by PDF so each PDF is cleanly separated with its own header and #1..#N numbering
+    grouped_questions = OrderedDict()
+    for q in approved_questions.order_by('id'):
+        grp_key = q.pdf_name.strip() if q.pdf_name else '__manual__'
+        if grp_key not in grouped_questions:
+            grouped_questions[grp_key] = {
+                'key': grp_key,
+                'pdf_name': q.pdf_name.strip() if q.pdf_name else '',
+                'title': q.pdf_name.strip() if q.pdf_name else 'Manual / Direct Entry Questions',
+                'is_pdf': bool(q.pdf_name),
+                'course': q.course,
+                'questions': []
+            }
+        grouped_questions[grp_key]['questions'].append(q)
 
     return render(request, 'trainer/create_exam.html', {
         'courses': courses,
         'batches': batches,
         'questions': approved_questions.order_by('id'),
+        'grouped_questions': list(grouped_questions.values()),
+        'students': visible_students,
         'has_handled_courses': courses.exists(),
     })
 
@@ -893,12 +1034,17 @@ def student_dashboard(request):
 
 @student_required
 def exam_instructions(request, exam_id):
-    """Pre-exam instruction page and webcam compatibility check."""
+    """Pre-exam instruction page and webcam compatibility check supporting multi-course and specific student assignments."""
     exam = get_object_or_404(Exam, id=exam_id, status='PUBLISHED')
     profile = getattr(request.user, 'student_profile', None)
 
-    # Verify course enrollment
-    if not profile or not profile.course or exam.course_id != profile.course_id:
+    # Verify course enrollment across all applicable courses for this exam
+    applicable_courses = exam.get_all_courses()
+    if not profile or not profile.course:
+        messages.error(request, "Access Denied: You do not have an active student profile.")
+        return redirect('student_dashboard')
+
+    if applicable_courses and profile.course not in applicable_courses:
         messages.error(request, "Access Denied: You are not enrolled in the course for this examination.")
         return redirect('student_dashboard')
 
@@ -906,6 +1052,12 @@ def exam_instructions(request, exam_id):
     if exam.batch and profile.batch_id != exam.batch_id:
         messages.error(request, "Access Denied: This examination is scheduled for another batch.")
         return redirect('student_dashboard')
+
+    # Verify specific student assignment if exam was targeted to particular students
+    if exam.target_type == 'SPECIFIC':
+        if not ExamAssignment.objects.filter(exam=exam, student=request.user).exists():
+            messages.error(request, "Access Denied: You are not assigned to this particular examination.")
+            return redirect('student_dashboard')
 
     # Ensure assignment exists
     assignment, _ = ExamAssignment.objects.get_or_create(exam=exam, student=request.user)
@@ -921,12 +1073,17 @@ def exam_instructions(request, exam_id):
 
 @student_required
 def take_exam(request, exam_id):
-    """Distraction-free examination room with countdown timer and AI proctoring."""
+    """Distraction-free examination room with countdown timer, Mac support, and per-student question shuffling."""
     exam = get_object_or_404(Exam, id=exam_id, status='PUBLISHED')
     profile = getattr(request.user, 'student_profile', None)
 
-    # Verify course enrollment
-    if not profile or not profile.course or exam.course_id != profile.course_id:
+    # Verify course enrollment across all applicable courses for this exam
+    applicable_courses = exam.get_all_courses()
+    if not profile or not profile.course:
+        messages.error(request, "Access Denied: You do not have an active student profile.")
+        return redirect('student_dashboard')
+
+    if applicable_courses and profile.course not in applicable_courses:
         messages.error(request, "Access Denied: You are not enrolled in the course for this examination.")
         return redirect('student_dashboard')
 
@@ -934,6 +1091,12 @@ def take_exam(request, exam_id):
     if exam.batch and profile.batch_id != exam.batch_id:
         messages.error(request, "Access Denied: This examination is scheduled for another batch.")
         return redirect('student_dashboard')
+
+    # Verify specific student assignment if exam was targeted to particular students
+    if exam.target_type == 'SPECIFIC':
+        if not ExamAssignment.objects.filter(exam=exam, student=request.user).exists():
+            messages.error(request, "Access Denied: You are not assigned to this particular examination.")
+            return redirect('student_dashboard')
 
     assignment, _ = ExamAssignment.objects.get_or_create(exam=exam, student=request.user)
 
@@ -1007,7 +1170,7 @@ def take_exam(request, exam_id):
             'saved_code':         saved_codes.get(q.id, ''),
         })
 
-    # ── MCQ / PRACTICAL EXAM: standard exam room ───────────────────────────
+    # ── MCQ / THEORY / PRACTICAL EXAM: standard exam room ──────────────────
     questions_data = []
     for eq in exam_questions:
         q = eq.question
@@ -1027,6 +1190,12 @@ def take_exam(request, exam_id):
             'hidden_input': q.hidden_input or '',
             'hidden_output': q.hidden_output or '',
         })
+
+    # Automatic Question Shuffling per student session:
+    # Deterministic shuffle seeded by session.id so each student receives an automated,
+    # distinct question order while preserving their own sequence upon refresh.
+    if exam.shuffle_questions:
+        random.Random(session.id).shuffle(questions_data)
 
     return render(request, 'student/take_exam.html', {
         'exam': exam,
@@ -1187,6 +1356,8 @@ def proctoring_event_api(request):
         elif event_type in ['TAB_SWITCH', 'FULLSCREEN_EXIT']:
             severity = 'HIGH'
             session.tab_switch_count += 1
+        elif event_type == 'OBJECT_DETECTED':
+            severity = 'HIGH'
         session.save()
 
         ProctoringEvent.objects.create(
@@ -1330,6 +1501,42 @@ def evaluate_coding_submission(code, question, max_marks):
     return marks_awarded, is_all_passed, passed_count, total_count
 
 
+def compute_pass_and_grade(total_score, total_marks, pass_val):
+    """
+    Computes strict pass/fail status and letter grade.
+    Strict rule: if total_score < pass_threshold or <= 0, strictly FAIL (is_passed=False, grade='F').
+    """
+    total_score = Decimal(str(total_score or 0))
+    total_marks = Decimal(str(total_marks or 100))
+    pass_val = Decimal(str(pass_val or 0))
+
+    if pass_val > total_marks and total_marks > 0:
+        pass_threshold = (pass_val / Decimal('100.0')) * total_marks
+    else:
+        pass_threshold = pass_val
+
+    if total_score < pass_threshold or total_score <= 0:
+        is_passed = False
+        grade = 'F'
+    else:
+        is_passed = True
+        pct = ((total_score / total_marks) * Decimal('100.0')) if total_marks > 0 else Decimal('0.0')
+        if pct >= 90:
+            grade = 'A+'
+        elif pct >= 80:
+            grade = 'A'
+        elif pct >= 70:
+            grade = 'B'
+        elif pct >= 60:
+            grade = 'C'
+        elif pct >= 50:
+            grade = 'D'
+        else:
+            grade = 'E'
+
+    return is_passed, grade, pass_threshold
+
+
 @login_required
 def submit_exam(request, session_id):
     """Final examination submission and automatic scoring for MCQs and Coding problems with 2-warning tab switch termination support."""
@@ -1400,18 +1607,27 @@ def submit_exam(request, session_id):
                     student_text = (student_ans.theory_answer or '').strip()
                     if student_text and q.keywords:
                         raw_keywords = [k.strip().lower() for k in q.keywords.split(',') if k.strip()]
-                        matched = any(kw in student_text.lower() for kw in raw_keywords)
-                        if matched:
-                            student_ans.marks_obtained = Decimal(str(eq.marks))
-                            student_ans.is_evaluated = True
-                            student_ans.save()
-                            total_score += Decimal(str(eq.marks))
+                        matched_kws = [kw for kw in raw_keywords if kw in student_text.lower()]
+                        if raw_keywords:
+                            ratio = Decimal(str(len(matched_kws))) / Decimal(str(len(raw_keywords)))
+                            marks_awarded = (ratio * Decimal(str(eq.marks))).quantize(Decimal('0.01'))
+                        else:
+                            marks_awarded = Decimal(str(eq.marks))
+
+                        student_ans.marks_obtained = marks_awarded
+                        student_ans.is_evaluated = True
+                        student_ans.save()
+                        total_score += marks_awarded
+                        if marks_awarded > 0:
                             correct_count += 1
                         else:
-                            student_ans.marks_obtained = Decimal('0.0')
-                            student_ans.is_evaluated = True
-                            student_ans.save()
                             wrong_count += 1
+                    elif student_text and not q.keywords:
+                        student_ans.marks_obtained = Decimal(str(eq.marks))
+                        student_ans.is_evaluated = True
+                        student_ans.save()
+                        total_score += Decimal(str(eq.marks))
+                        correct_count += 1
                     else:
                         student_ans.marks_obtained = Decimal('0.0')
                         student_ans.is_evaluated = True
@@ -1429,18 +1645,13 @@ def submit_exam(request, session_id):
             total_marks = Decimal(str(exam.total_marks or 100))
             pass_val = Decimal(str(exam.pass_marks or 0))
 
-            # If pass_marks was entered as a percentage (greater than total_marks):
-            if pass_val > total_marks and total_marks > 0:
-                pass_threshold = (pass_val / Decimal('100.0')) * total_marks
-            else:
-                pass_threshold = pass_val
-
+            # Strict pass/fail and grade calculation
+            is_passed, grade, pass_threshold = compute_pass_and_grade(total_score, total_marks, pass_val)
             percentage = ((total_score / total_marks) * 100).quantize(Decimal('0.01')) if total_marks > 0 else Decimal('0.0')
-            is_passed = total_score >= pass_threshold
 
             feedback = "Terminated due to multiple tab switch violations (Exceeded 2 warnings)." if was_terminated else ""
 
-            # Create or update Result
+            # Create or update Result with strict grade
             Result.objects.update_or_create(
                 exam=exam,
                 student=request.user,
@@ -1452,6 +1663,7 @@ def submit_exam(request, session_id):
                     'score': total_score,
                     'percentage': percentage,
                     'is_passed': is_passed,
+                    'grade': grade,
                     'is_published': True,
                     'trainer_feedback': feedback,
                     'published_at': timezone.now()
@@ -1546,22 +1758,24 @@ def student_results(request):
 
                 total_marks = Decimal(str(exam.total_marks or 100))
                 pass_val = Decimal(str(exam.pass_marks or 0))
-                pass_threshold = (pass_val / Decimal('100.0')) * total_marks if (pass_val > total_marks and total_marks > 0) else pass_val
+                is_p, grd, _ = compute_pass_and_grade(total_score, total_marks, pass_val)
 
                 r.score = total_score
                 r.percentage = ((total_score / total_marks) * 100).quantize(Decimal('0.01')) if total_marks > 0 else Decimal('0.0')
                 r.correct_answers = correct_count
                 r.wrong_answers = wrong_count
-                r.is_passed = total_score >= pass_threshold
+                r.is_passed = is_p
+                r.grade = grd
                 r.save()
-            elif r.is_passed == False:
-                # Fix pass/fail threshold if pass_marks was entered as a percentage
+            else:
+                # Ensure strict pass/fail threshold and grade calculation for all results
                 total_marks = Decimal(str(exam.total_marks or 100))
                 pass_val = Decimal(str(exam.pass_marks or 0))
-                pass_threshold = (pass_val / Decimal('100.0')) * total_marks if (pass_val > total_marks and total_marks > 0) else pass_val
-                if r.score >= pass_threshold and r.score > 0:
-                    r.is_passed = True
-                    r.save()
+                is_p, grd, _ = compute_pass_and_grade(r.score, total_marks, pass_val)
+                if r.is_passed != is_p or r.grade != grd:
+                    r.is_passed = is_p
+                    r.grade = grd
+                    r.save(update_fields=['is_passed', 'grade'])
 
     results_list = list(results)
     for r in results_list:

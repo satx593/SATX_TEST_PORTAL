@@ -143,6 +143,27 @@
                                                     <label class="form-label small fw-semibold">End Date</label>
                                                     <input type="date" class="form-control" name="end_date" value="{{ b.end_date|date:'Y-m-d' }}">
                                                 </div>
+
+                                                <!-- Student Assignment in Edit -->
+                                                <div class="col-12">
+                                                    <label class="form-label small fw-semibold"><i class="bi bi-people me-1 text-primary"></i>Assign / Reassign Students to this Batch</label>
+                                                    <div class="border rounded p-2 bg-light" style="max-height: 160px; overflow-y: auto;">
+                                                        {% for s in students %}
+                                                        <div class="form-check py-1">
+                                                            <input class="form-check-input" type="checkbox" name="assigned_students" value="{{ s.id }}" id="edit_stu_{{ b.id }}_{{ s.id }}"
+                                                                {% if s.student_profile.batch_id == b.id %}checked{% endif %}>
+                                                            <label class="form-check-label small" for="edit_stu_{{ b.id }}_{{ s.id }}">
+                                                                <strong class="text-dark">{{ s.display_name }}</strong> ({{ s.student_profile.reg_no|default:"Candidate" }})
+                                                                {% if s.student_profile.batch and s.student_profile.batch_id != b.id %}
+                                                                <span class="badge bg-warning-subtle text-dark border ms-1">In {{ s.student_profile.batch.name }}</span>
+                                                                {% endif %}
+                                                            </label>
+                                                        </div>
+                                                        {% empty %}
+                                                        <div class="text-muted small">No students available.</div>
+                                                        {% endfor %}
+                                                    </div>
+                                                </div>
                                             </div>
                                         </div>
                                         <div class="modal-footer bg-light">
@@ -259,6 +280,26 @@
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold">End Date</label>
                             <input type="date" class="form-control" name="end_date">
+                        </div>
+
+                        <!-- Assign Students in Create -->
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold"><i class="bi bi-people me-1 text-primary"></i>Assign Enrolled Students to this Batch (Optional)</label>
+                            <div class="border rounded p-2 bg-light" style="max-height: 160px; overflow-y: auto;">
+                                {% for s in students %}
+                                <div class="form-check py-1">
+                                    <input class="form-check-input" type="checkbox" name="assigned_students" value="{{ s.id }}" id="create_stu_{{ s.id }}">
+                                    <label class="form-check-label small" for="create_stu_{{ s.id }}">
+                                        <strong class="text-dark">{{ s.display_name }}</strong> ({{ s.student_profile.reg_no|default:"Candidate" }})
+                                        {% if s.student_profile.batch %}
+                                        <span class="badge bg-light text-muted border ms-1">Currently in {{ s.student_profile.batch.name }}</span>
+                                        {% endif %}
+                                    </label>
+                                </div>
+                                {% empty %}
+                                <div class="text-muted small">No students available to assign.</div>
+                                {% endfor %}
+                            </div>
                         </div>
                     </div>
                 </div>

@@ -489,49 +489,82 @@ def admin_courses(request):
     })
 
 
-@admin_required
+@trainer_required
 def admin_batches(request):
-    """Batch management — create, edit, delete batches with multiple trainers support."""
+    """Batch management — create, edit, delete batches with multiple trainers and student assignment support for Admins and Trainers."""
+    is_trainer_view = (request.user.role == 'TRAINER' and not request.user.is_super_admin)
+    redirect_target = 'trainer_batches' if is_trainer_view else 'admin_batches'
+
+    if is_trainer_view:
+        courses = request.user.get_handled_courses().filter(is_active=True).prefetch_related('trainers')
+        batches = request.user.get_handled_batches().select_related('course', 'trainer').prefetch_related('trainers').annotate(students_count=Count('students')).order_by('-created_at')
+        trainers = User.objects.filter(role='TRAINER', is_active=True).select_related('trainer_profile').order_by('first_name', 'username')
+        visible_students = request.user.get_visible_students().select_related('student_profile', 'student_profile__course', 'student_profile__batch').order_by('first_name', 'username')
+    else:
+        courses = Course.objects.filter(is_active=True).prefetch_related('trainers')
+        batches = Batch.objects.select_related('course', 'trainer').prefetch_related('trainers').annotate(students_count=Count('students')).order_by('-created_at')
+        trainers = User.objects.filter(role='TRAINER', is_active=True).select_related('trainer_profile').order_by('first_name', 'username')
+        visible_students = User.objects.filter(role='STUDENT').select_related('student_profile', 'student_profile__course', 'student_profile__batch').order_by('first_name', 'username')
+
     if request.method == 'POST':
         action = request.POST.get('action', 'create')
 
         if action == 'edit':
             batch_id = request.POST.get('batch_id')
-            batch = get_object_or_404(Batch, id=batch_id)
+            if is_trainer_view:
+                batch = get_object_or_404(request.user.get_handled_batches(), id=batch_id)
+            else:
+                batch = get_object_or_404(Batch, id=batch_id)
+
             name = request.POST.get('name', '').strip()
             course_id = request.POST.get('course')
             trainer_ids = request.POST.getlist('trainers') or request.POST.getlist('trainers[]')
+            assigned_student_ids = request.POST.getlist('assigned_students')
             start_date = request.POST.get('start_date') or None
             end_date = request.POST.get('end_date') or None
             is_active = request.POST.get('is_active') in ('on', 'true', '1', True, 'ACTIVE')
 
             if course_id:
-                batch.course = get_object_or_404(Course, id=course_id)
+                if is_trainer_view:
+                    batch.course = get_object_or_404(courses, id=course_id)
+                else:
+                    batch.course = get_object_or_404(Course, id=course_id)
             batch.name = name
             batch.start_date = start_date
             batch.end_date = end_date
             batch.is_active = is_active
 
             selected_trainers = User.objects.filter(id__in=trainer_ids, role='TRAINER')
+            if is_trainer_view and request.user not in selected_trainers:
+                selected_trainers = selected_trainers | User.objects.filter(id=request.user.id)
+
             batch.trainers.set(selected_trainers)
-            batch.trainer = selected_trainers.first() if selected_trainers.exists() else None
+            batch.trainer = selected_trainers.first() if selected_trainers.exists() else request.user
             batch.save()
+
+            # Assign selected students to this batch
+            if assigned_student_ids is not None:
+                int_student_ids = [int(sid) for sid in assigned_student_ids if str(sid).isdigit()]
+                StudentProfile.objects.filter(user_id__in=int_student_ids).update(batch=batch)
 
             AuditLog.objects.create(
                 user=request.user,
                 action='BATCH_EDITED',
-                details=f"Admin updated batch '{batch.name}' (ID: {batch.id}) with {selected_trainers.count()} assigned trainer(s)."
+                details=f"{request.user.role} updated batch '{batch.name}' (ID: {batch.id})."
             )
             messages.success(request, f"Batch '{name}' updated successfully.")
 
         elif action == 'delete':
             batch_id = request.POST.get('batch_id')
-            batch = get_object_or_404(Batch, id=batch_id)
+            if is_trainer_view:
+                batch = get_object_or_404(request.user.get_handled_batches(), id=batch_id)
+            else:
+                batch = get_object_or_404(Batch, id=batch_id)
             batch_name = batch.name
             AuditLog.objects.create(
                 user=request.user,
                 action='BATCH_DELETED',
-                details=f"Admin deleted batch '{batch_name}' (ID: {batch_id})."
+                details=f"{request.user.role} deleted batch '{batch_name}' (ID: {batch_id})."
             )
             batch.delete()
             messages.success(request, f"Batch '{batch_name}' deleted successfully.")
@@ -540,16 +573,19 @@ def admin_batches(request):
             name = request.POST.get('name', '').strip()
             course_id = request.POST.get('course')
             trainer_ids = request.POST.getlist('trainers') or request.POST.getlist('trainers[]')
-            single_trainer = request.POST.get('trainer')
-            if not trainer_ids and single_trainer:
-                trainer_ids = [single_trainer]
-
+            assigned_student_ids = request.POST.getlist('assigned_students')
             start_date = request.POST.get('start_date') or None
             end_date = request.POST.get('end_date') or None
 
-            course = get_object_or_404(Course, id=course_id)
+            if is_trainer_view:
+                course = get_object_or_404(courses, id=course_id)
+            else:
+                course = get_object_or_404(Course, id=course_id)
+
             selected_trainers = User.objects.filter(id__in=trainer_ids, role='TRAINER')
-            primary_trainer = selected_trainers.first()
+            if is_trainer_view and request.user not in selected_trainers:
+                selected_trainers = selected_trainers | User.objects.filter(id=request.user.id)
+            primary_trainer = selected_trainers.first() or request.user
 
             batch = Batch.objects.create(
                 name=name,
@@ -560,23 +596,28 @@ def admin_batches(request):
             )
             if selected_trainers.exists():
                 batch.trainers.set(selected_trainers)
+            else:
+                batch.trainers.add(request.user)
+
+            if assigned_student_ids:
+                int_student_ids = [int(sid) for sid in assigned_student_ids if str(sid).isdigit()]
+                StudentProfile.objects.filter(user_id__in=int_student_ids).update(batch=batch, course=course)
 
             AuditLog.objects.create(
                 user=request.user,
                 action='BATCH_CREATED',
-                details=f"Admin created batch '{name}' with {selected_trainers.count()} assigned trainer(s)."
+                details=f"{request.user.role} created batch '{name}' for course {course.code}."
             )
-            messages.success(request, f"Batch '{name}' created successfully with assigned trainer(s).")
+            messages.success(request, f"Batch '{name}' created successfully for {course.code}.")
 
-        return redirect('admin_batches')
+        return redirect(redirect_target)
 
-    batches = Batch.objects.select_related('course', 'trainer').prefetch_related('trainers').annotate(students_count=Count('students')).order_by('-created_at')
-    courses = Course.objects.filter(is_active=True).prefetch_related('trainers')
-    trainers = User.objects.filter(role='TRAINER', is_active=True).select_related('trainer_profile').order_by('first_name', 'username')
     return render(request, 'admin_portal/batches.html', {
         'batches': batches,
         'courses': courses,
-        'trainers': trainers
+        'trainers': trainers,
+        'students': visible_students,
+        'is_trainer_view': is_trainer_view,
     })
 
 

@@ -40,25 +40,92 @@
                             <label class="form-label small fw-semibold">Description / Syllabus</label>
                             <textarea class="form-control" name="description" rows="2" placeholder="Instructions..."></textarea>
                         </div>
-                        <div class="row g-2 mb-3">
-                            <div class="col-6">
-                                <label class="form-label small fw-semibold">Course</label>
-                                <select name="course" id="examCourseSelect" class="form-select" required onchange="filterQuestionsByCourse(this.value)">
-                                    {% for c in courses %}
-                                    <option value="{{ c.id }}">{{ c.code }} - {{ c.name }}</option>
-                                    {% endfor %}
-                                </select>
-                            </div>
-                            <div class="col-6">
-                                <label class="form-label small fw-semibold">Target Batch</label>
-                                <select name="batch" class="form-select">
-                                    <option value="">-- All Candidates --</option>
-                                    {% for b in batches %}
-                                    <option value="{{ b.id }}">{{ b.name }}</option>
-                                    {% endfor %}
-                                </select>
+
+                        <!-- Multi-Course Selection -->
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold d-flex justify-content-between align-items-center">
+                                <span><i class="bi bi-book-half text-primary me-1"></i>Applicable Course(s)</span>
+                                <small class="text-muted">Select one or more</small>
+                            </label>
+                            <div class="border rounded p-2 bg-light" style="max-height: 120px; overflow-y: auto;">
+                                {% for c in courses %}
+                                <div class="form-check form-check-inline me-3 mb-1">
+                                    <input class="form-check-input course-select-cb" type="checkbox" name="courses" value="{{ c.id }}" id="course_cb_{{ c.id }}" {% if forloop.first %}checked{% endif %} onchange="onCoursesChanged()">
+                                    <label class="form-check-label small fw-semibold" for="course_cb_{{ c.id }}">
+                                        {{ c.code }} <span class="text-muted fw-normal">({{ c.name }})</span>
+                                    </label>
+                                </div>
+                                {% endfor %}
                             </div>
                         </div>
+
+                        <!-- Target Candidates / Schedule for Particular Students -->
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold"><i class="bi bi-people-fill text-primary me-1"></i>Target Candidates</label>
+                            <div class="d-flex gap-3 mb-2">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="target_type" id="targetAll" value="ALL" checked onchange="toggleTargetCandidateMode()">
+                                    <label class="form-check-label small fw-semibold" for="targetAll">
+                                        All Enrolled Candidates
+                                    </label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="target_type" id="targetSpecific" value="SPECIFIC" onchange="toggleTargetCandidateMode()">
+                                    <label class="form-check-label small fw-semibold text-primary" for="targetSpecific">
+                                        <i class="bi bi-person-check-fill me-1"></i>Specific Student(s)
+                                    </label>
+                                </div>
+                            </div>
+
+                            <!-- Target Batch dropdown -->
+                            <div id="batchSelectContainer" class="mb-2">
+                                <label class="form-label small text-muted mb-1">Target / Filter by Batch</label>
+                                <select name="batch" id="examBatchSelect" class="form-select form-select-sm" onchange="filterStudentsByBatch(this.value)">
+                                    <option value="">-- All Batches --</option>
+                                    {% for b in batches %}
+                                    <option value="{{ b.id }}" data-course-id="{{ b.course_id }}">{{ b.name }} ({{ b.course.code }})</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+
+                            <!-- Specific Students Picker -->
+                            <div id="specificStudentsContainer" class="border rounded p-2 bg-white shadow-sm mt-2" style="display: none;">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <small class="fw-bold text-primary"><i class="bi bi-person-lines-fill me-1"></i>Select Specific Student(s)</small>
+                                    <div class="d-flex gap-2">
+                                        <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none" onclick="toggleSelectAllStudents(true)">Select All</button>
+                                        <span class="text-muted">|</span>
+                                        <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none text-danger" onclick="toggleSelectAllStudents(false)">Clear</button>
+                                    </div>
+                                </div>
+                                <input type="text" class="form-control form-control-sm mb-2" id="studentSearchInput" placeholder="Search student name, reg no..." onkeyup="filterStudentList()">
+                                <div class="student-list-container" style="max-height: 180px; overflow-y: auto;">
+                                    {% for s in students %}
+                                    <div class="form-check student-item-row py-1 border-bottom border-light" 
+                                         data-student-name="{{ s.display_name|lower }}" 
+                                         data-student-reg="{{ s.student_profile.reg_no|default:''|lower }}"
+                                         data-course-id="{{ s.student_profile.course_id|default:'' }}"
+                                         data-batch-id="{{ s.student_profile.batch_id|default:'' }}">
+                                        <input class="form-check-input student-select-cb" type="checkbox" name="selected_students" value="{{ s.id }}" id="stu_{{ s.id }}" onchange="updateSelectedStudentBadge()">
+                                        <label class="form-check-label small w-100" for="stu_{{ s.id }}">
+                                            <div class="d-flex justify-content-between">
+                                                <strong>{{ s.display_name }}</strong>
+                                                <span class="badge bg-light text-dark border">{{ s.student_profile.reg_no|default:"Candidate" }}</span>
+                                            </div>
+                                            <small class="text-muted d-block">
+                                                {% if s.student_profile.course %}{{ s.student_profile.course.code }}{% endif %}
+                                                {% if s.student_profile.batch %} &bull; {{ s.student_profile.batch.name }}{% endif %}
+                                            </small>
+                                        </label>
+                                    </div>
+                                    {% empty %}
+                                    <div class="text-muted small text-center py-2">No students enrolled yet.</div>
+                                    {% endfor %}
+                                </div>
+                                <small class="text-muted d-block mt-1 text-end" id="selectedStudentBadge">0 student(s) selected</small>
+                            </div>
+                        </div>
+
                         <div class="row g-2 mb-3">
                             <div class="col-4">
                                 <label class="form-label small fw-semibold">Exam Type</label>
@@ -87,18 +154,28 @@
                                 <input type="datetime-local" class="form-control" name="end_time" required id="endTime">
                             </div>
                         </div>
+
+                        <!-- Shuffling & Proctoring Switches -->
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" id="shuffleSwitch" name="shuffle_questions" checked>
+                            <label class="form-check-label fw-semibold" for="shuffleSwitch">
+                                <i class="bi bi-shuffle text-info me-1"></i>Automatic Question Shuffling
+                            </label>
+                            <div class="form-text small">Each student receives questions in an automated unique order.</div>
+                        </div>
+
                         <div class="form-check form-switch mb-3">
                             <input class="form-check-input" type="checkbox" id="proctoringSwitch" name="is_proctored" checked>
                             <label class="form-check-label fw-semibold" for="proctoringSwitch">
-                                <i class="bi bi-camera-video-fill text-danger me-1"></i>Enable AI Webcam Proctoring
+                                <i class="bi bi-camera-video-fill text-danger me-1"></i>Enable AI Webcam &amp; Object Proctoring
                             </label>
-                            <div class="form-text small">Monitors candidate face presence, tab switching, and fullscreen status.</div>
+                            <div class="form-text small">Detects face presence, tab switches, and mobile phones/unauthorized objects.</div>
                         </div>
                     </div>
                 </div>
             </div>
 
-            <!-- Right Column: Question Selection -->
+            <!-- Right Column: Question Selection Grouped by PDF -->
             <div class="col-lg-7">
                 <div class="card card-pumo mb-4">
                     <div class="card-header card-header-pumo d-flex justify-content-between align-items-center">
@@ -110,38 +187,65 @@
                         </div>
                         <span class="badge bg-light text-primary border" id="selectedCountBadge">0 Selected</span>
                     </div>
-                    <div class="card-body p-0" style="max-height: 520px; overflow-y: auto;">
-                        <ul class="list-group list-group-flush">
-                            {% for q in questions %}
-                            <li class="list-group-item px-3 py-2 q-item-row" data-course-id="{{ q.course_id|default:'' }}">
-                                <div class="form-check">
-                                    <input class="form-check-input q-checkbox" type="checkbox" name="selected_questions" value="{{ q.id }}" id="q_{{ q.id }}" onchange="updateSelectedCount()">
-                                    <label class="form-check-label w-100" for="q_{{ q.id }}">
-                                        <div class="d-flex justify-content-between align-items-start">
-                                            <div class="fw-semibold text-primary">
-                                                <span class="badge bg-secondary me-1">Q{{ forloop.counter }}</span>
-                                                {% if q.course %}
-                                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle me-1">{{ q.course.code }}</span>
-                                                {% endif %}
-                                                <span id="q_text_{{ q.id }}">{{ q.question_text }}</span>
-                                            </div>
-                                            <div class="d-flex align-items-center gap-1 ms-2 flex-shrink-0">
-                                                <span class="badge bg-light text-dark border" id="q_marks_{{ q.id }}">{{ q.marks }} Marks</span>
-                                                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="event.preventDefault(); event.stopPropagation(); openQuickEditModal({{ q.id }})" title="Edit Question Details">
-                                                    <i class="bi bi-pencil-square"></i> Edit
-                                                </button>
-                                            </div>
-                                        </div>
-                                        <small class="text-muted" id="q_meta_{{ q.id }}">
-                                            Type: {{ q.get_question_type_display }} &bull; Topic: {{ q.topic }} &bull; Difficulty: {{ q.difficulty }}
-                                        </small>
-                                    </label>
+                    <div class="card-body p-3" style="max-height: 650px; overflow-y: auto;">
+                        {% for grp in grouped_questions %}
+                        <div class="pdf-group-card mb-4 border rounded shadow-sm bg-white" data-pdf-key="{{ grp.key }}" data-course-id="{{ grp.course.id|default:'' }}">
+                            <!-- PDF Section Header -->
+                            <div class="bg-light px-3 py-2 border-bottom d-flex justify-content-between align-items-center rounded-top">
+                                <div class="d-flex align-items-center gap-2">
+                                    {% if grp.is_pdf %}
+                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">
+                                        <i class="bi bi-file-earmark-pdf-fill me-1"></i>PDF Document
+                                    </span>
+                                    {% else %}
+                                    <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle px-2 py-1">
+                                        <i class="bi bi-pencil-square me-1"></i>Direct Entry
+                                    </span>
+                                    {% endif %}
+                                    <strong class="text-dark">{{ grp.title }}</strong>
+                                    <span class="badge bg-white text-primary border ms-1">{{ grp.questions|length }} Qs</span>
+                                    {% if grp.course %}
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ grp.course.code }}</span>
+                                    {% endif %}
                                 </div>
-                            </li>
-                            {% empty %}
-                            <li class="list-group-item text-center text-muted py-4">No approved questions found in the Question Bank.</li>
-                            {% endfor %}
-                        </ul>
+                                <div>
+                                    <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="toggleSelectGroupQ('{{ grp.key|escapejs }}', this)">
+                                        <i class="bi bi-check2-all me-1"></i>Select All from this PDF
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- PDF Questions List (Numbered #1 .. #N for this PDF) -->
+                            <ul class="list-group list-group-flush">
+                                {% for q in grp.questions %}
+                                <li class="list-group-item px-3 py-2 q-item-row group-q-{{ grp.key }}" data-course-id="{{ q.course_id|default:'' }}">
+                                    <div class="form-check">
+                                        <input class="form-check-input q-checkbox group-cb-{{ grp.key }}" type="checkbox" name="selected_questions" value="{{ q.id }}" id="q_{{ q.id }}" onchange="updateSelectedCount()">
+                                        <label class="form-check-label w-100" for="q_{{ q.id }}">
+                                            <div class="d-flex justify-content-between align-items-start">
+                                                <div class="fw-semibold text-primary">
+                                                    <span class="badge bg-primary me-1">#{{ forloop.counter }}</span>
+                                                    <span id="q_text_{{ q.id }}">{{ q.question_text }}</span>
+                                                </div>
+                                                <div class="d-flex align-items-center gap-1 ms-2 flex-shrink-0">
+                                                    <span class="badge bg-light text-dark border" id="q_marks_{{ q.id }}">{{ q.marks }} Marks</span>
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="event.preventDefault(); event.stopPropagation(); openQuickEditModal({{ q.id }})" title="Edit Question Details">
+                                                        <i class="bi bi-pencil-square"></i> Edit
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <small class="text-muted" id="q_meta_{{ q.id }}">
+                                                Type: {{ q.get_question_type_display }} &bull; Topic: {{ q.topic }} &bull; Difficulty: {{ q.difficulty }}
+                                            </small>
+                                        </label>
+                                    </div>
+                                </li>
+                                {% endfor %}
+                            </ul>
+                        </div>
+                        {% empty %}
+                        <div class="text-center text-muted py-4">No approved questions found in the Question Bank.</div>
+                        {% endfor %}
                     </div>
                 </div>
 
@@ -164,16 +268,93 @@
     document.getElementById('startTime').value = now.toISOString().slice(0, 16);
     document.getElementById('endTime').value = nextWeek.toISOString().slice(0, 16);
 
+    // Target Candidate Mode Toggle
+    function toggleTargetCandidateMode() {
+        const isSpecific = document.getElementById('targetSpecific').checked;
+        const container = document.getElementById('specificStudentsContainer');
+        if (container) {
+            container.style.display = isSpecific ? 'block' : 'none';
+        }
+    }
+
+    // Filter Students by Batch
+    function filterStudentsByBatch(batchId) {
+        const rows = document.querySelectorAll('.student-item-row');
+        rows.forEach(r => {
+            const rowBatch = r.getAttribute('data-batch-id');
+            if (!batchId || rowBatch === batchId) {
+                r.style.display = '';
+            } else {
+                r.style.display = 'none';
+            }
+        });
+    }
+
+    // Live search filter in student picker
+    function filterStudentList() {
+        const query = (document.getElementById('studentSearchInput').value || '').toLowerCase().trim();
+        const rows = document.querySelectorAll('.student-item-row');
+        rows.forEach(r => {
+            const name = r.getAttribute('data-student-name') || '';
+            const reg = r.getAttribute('data-student-reg') || '';
+            if (!query || name.includes(query) || reg.includes(query)) {
+                r.style.display = '';
+            } else {
+                r.style.display = 'none';
+            }
+        });
+    }
+
+    function toggleSelectAllStudents(selectState) {
+        const cbs = document.querySelectorAll('.student-select-cb');
+        cbs.forEach(cb => {
+            const row = cb.closest('.student-item-row');
+            if (row && row.style.display !== 'none') {
+                cb.checked = selectState;
+            }
+        });
+        updateSelectedStudentBadge();
+    }
+
+    function updateSelectedStudentBadge() {
+        const checked = document.querySelectorAll('.student-select-cb:checked');
+        const badge = document.getElementById('selectedStudentBadge');
+        if (badge) {
+            badge.innerText = checked.length + ' student(s) selected';
+        }
+    }
+
+    // Toggle Select All across all Question Bank
     function toggleSelectAll(master) {
         const checkboxes = document.querySelectorAll('.q-checkbox');
         checkboxes.forEach(cb => {
-            cb.checked = master.checked;
+            const row = cb.closest('.q-item-row');
+            if (row && row.style.display !== 'none') {
+                cb.checked = master.checked;
+            }
         });
         updateSelectedCount();
     }
 
+    // Toggle Select All for a specific PDF Document
+    function toggleSelectGroupQ(grpKey, btn) {
+        const groupCbs = document.querySelectorAll('.group-cb-' + grpKey);
+        if (!groupCbs.length) return;
+        const anyUnchecked = Array.from(groupCbs).some(cb => !cb.checked);
+        groupCbs.forEach(cb => {
+            cb.checked = anyUnchecked;
+        });
+        if (btn) {
+            btn.innerHTML = anyUnchecked ? '<i class="bi bi-x-circle me-1"></i>Deselect This PDF' : '<i class="bi bi-check2-all me-1"></i>Select All from this PDF';
+        }
+        updateSelectedCount();
+    }
+
     function updateSelectedCount() {
-        const all = document.querySelectorAll('.q-checkbox');
+        const allVisible = Array.from(document.querySelectorAll('.q-checkbox')).filter(cb => {
+            const row = cb.closest('.q-item-row');
+            return row && row.style.display !== 'none';
+        });
         const checked = document.querySelectorAll('.q-checkbox:checked');
         const badge = document.getElementById('selectedCountBadge');
         if (badge) {
@@ -181,35 +362,31 @@
         }
         const master = document.getElementById('selectAllQuestions');
         if (master) {
-            master.checked = (all.length > 0 && checked.length === all.length);
-            master.indeterminate = (checked.length > 0 && checked.length < all.length);
+            master.checked = (allVisible.length > 0 && checked.length === allVisible.length);
+            master.indeterminate = (checked.length > 0 && checked.length < allVisible.length);
         }
     }
 
-    document.addEventListener('DOMContentLoaded', updateSelectedCount);
-
-    function filterQuestionsByCourse(courseId) {
-        const rows = document.querySelectorAll('.q-item-row');
-        rows.forEach(row => {
-            const rowCourseId = row.getAttribute('data-course-id');
-            if (!courseId || !rowCourseId || rowCourseId === courseId) {
-                row.style.display = '';
+    function onCoursesChanged() {
+        const checkedCourses = Array.from(document.querySelectorAll('.course-select-cb:checked')).map(cb => cb.value);
+        // Filter PDF question groups and question rows
+        const cards = document.querySelectorAll('.pdf-group-card');
+        cards.forEach(card => {
+            const cardCourseId = card.getAttribute('data-course-id');
+            if (!checkedCourses.length || !cardCourseId || checkedCourses.includes(cardCourseId)) {
+                card.style.display = '';
             } else {
-                row.style.display = 'none';
-                const cb = row.querySelector('.q-checkbox');
-                if (cb && cb.checked) {
-                    cb.checked = false;
-                }
+                card.style.display = 'none';
+                card.querySelectorAll('.q-checkbox').forEach(cb => { cb.checked = false; });
             }
         });
         updateSelectedCount();
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-        const select = document.getElementById('examCourseSelect');
-        if (select && select.value) {
-            filterQuestionsByCourse(select.value);
-        }
+        updateSelectedCount();
+        toggleTargetCandidateMode();
+        updateSelectedStudentBadge();
     });
 </script>
 {% endblock %}

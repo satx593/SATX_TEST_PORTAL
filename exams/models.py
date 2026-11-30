@@ -46,6 +46,10 @@ class Question(models.Model):
     submission_format = models.CharField(max_length=100, blank=True, default='.zip, .pdf, .docx')
     evaluation_criteria = models.TextField(blank=True)
 
+    # Source PDF import tracking
+    pdf_import = models.ForeignKey('PDFQuestionImport', on_delete=models.SET_NULL, null=True, blank=True, related_name='questions')
+    pdf_name = models.CharField(max_length=255, blank=True, default='', help_text="Original PDF name if imported from PDF")
+
     class Meta:
         db_table = 'portal_questions'
         ordering = ['id']
@@ -102,6 +106,8 @@ class PDFQuestionImport(models.Model):
         ('FAILED', 'Extraction Failed'),
     )
     trainer = models.ForeignKey(User, on_delete=models.CASCADE)
+    course = models.ForeignKey(Course, on_delete=models.SET_NULL, null=True, blank=True, related_name='pdf_imports')
+    pdf_name = models.CharField(max_length=255, blank=True, default='')
     pdf_file = models.FileField(upload_to='pdf_imports/')
     uploaded_at = models.DateTimeField(auto_now_add=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
@@ -113,7 +119,7 @@ class PDFQuestionImport(models.Model):
         ordering = ['-uploaded_at']
 
     def __str__(self):
-        return f"PDF Import #{self.id} by {self.trainer.username} ({self.status})"
+        return f"PDF Import #{self.id} ({self.pdf_name or self.pdf_file.name}) by {self.trainer.username} ({self.status})"
 
 
 class Exam(models.Model):
@@ -132,9 +138,15 @@ class Exam(models.Model):
 
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
-    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='exams')
+    course = models.ForeignKey(Course, on_delete=models.SET_NULL, null=True, blank=True, related_name='exams')
+    courses = models.ManyToManyField(Course, blank=True, related_name='multi_course_exams')
     batch = models.ForeignKey(Batch, on_delete=models.SET_NULL, null=True, blank=True, related_name='exams')
     exam_type = models.CharField(max_length=20, choices=EXAM_TYPES, default='MCQ')
+    TARGET_TYPE_CHOICES = (
+        ('ALL', 'All Enrolled Candidates'),
+        ('SPECIFIC', 'Specific Students Only'),
+    )
+    target_type = models.CharField(max_length=20, choices=TARGET_TYPE_CHOICES, default='ALL')
     duration_minutes = models.PositiveIntegerField(default=60)
     total_marks = models.PositiveIntegerField(default=100)
     pass_marks = models.PositiveIntegerField(default=40)
@@ -143,7 +155,7 @@ class Exam(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='DRAFT')
     created_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='created_exams')
     is_proctored = models.BooleanField(default=True)
-    shuffle_questions = models.BooleanField(default=False)
+    shuffle_questions = models.BooleanField(default=True)
     shuffle_options = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -154,6 +166,19 @@ class Exam(models.Model):
         ordering = ['-start_time']
 
     def __str__(self):
+        return f"{self.title} ({self.get_exam_type_display()})"
+
+    def get_all_courses(self):
+        m2m = list(self.courses.all())
+        if self.course and self.course not in m2m:
+            m2m.insert(0, self.course)
+        return m2m
+
+    def get_courses_display(self):
+        cs = self.get_all_courses()
+        if not cs:
+            return "General / No Course"
+        return ", ".join([c.code for c in cs])
         return f"{self.title} ({self.get_exam_type_display()})"
 
 
@@ -231,6 +256,7 @@ class ProctoringEvent(models.Model):
         ('FULLSCREEN_EXIT', 'Fullscreen Window Exited'),
         ('FACE_ABSENT', 'No Face Detected'),
         ('MULTIPLE_FACES', 'Multiple Faces Detected'),
+        ('OBJECT_DETECTED', 'Unauthorized Object / Mobile Phone Detected'),
         ('WEBCAM_DISCONNECTED', 'Webcam Permission Revoked'),
     )
     SEVERITY_LEVELS = (
@@ -263,6 +289,7 @@ class Result(models.Model):
     score = models.DecimalField(max_digits=6, decimal_places=2, default=0.0)
     percentage = models.DecimalField(max_digits=5, decimal_places=2, default=0.0)
     is_passed = models.BooleanField(default=False)
+    grade = models.CharField(max_length=5, blank=True, default='')
     is_published = models.BooleanField(default=False)
     answers_approved = models.BooleanField(default=False, help_text="Trainer approved candidate to view question answers")
     trainer_feedback = models.TextField(blank=True)
@@ -275,7 +302,20 @@ class Result(models.Model):
         ordering = ['-created_at']
 
     def __str__(self):
-        return f"{self.student.username} - {self.exam.title}: {self.score}/{self.exam.total_marks}"
+        return f"{self.student.username} - {self.exam.title}: {self.score}/{self.exam.total_marks} ({self.get_grade()})"
+
+    def get_grade(self):
+        if self.grade:
+            return self.grade
+        if not self.is_passed:
+            return 'F'
+        pct = float(self.percentage or 0)
+        if pct >= 90: return 'A+'
+        if pct >= 80: return 'A'
+        if pct >= 70: return 'B'
+        if pct >= 60: return 'C'
+        if pct >= 50: return 'D'
+        return 'E'
 
 
 class ExamRetakeRequest(models.Model):

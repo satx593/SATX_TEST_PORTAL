@@ -192,16 +192,29 @@ class User(AbstractUser):
             courses = self.get_handled_courses()
             return Exam.objects.filter(
                 models.Q(course__in=courses) |
+                models.Q(courses__in=courses) |
                 models.Q(created_by=self)
             ).distinct()
         if self.is_student:
             profile = getattr(self, 'student_profile', None)
             if profile and profile.course:
-                qs = Exam.objects.filter(course=profile.course, status__in=['PUBLISHED', 'SCHEDULED', 'COMPLETED'])
+                qs = Exam.objects.filter(
+                    models.Q(target_type='SPECIFIC', assignments__student=self) |
+                    models.Q(target_type='ALL', course=profile.course) |
+                    models.Q(target_type='ALL', courses=profile.course),
+                    status__in=['PUBLISHED', 'SCHEDULED', 'COMPLETED']
+                ).distinct()
                 if profile.batch:
-                    qs = qs.filter(models.Q(batch=profile.batch) | models.Q(batch__isnull=True))
+                    qs = qs.filter(
+                        models.Q(target_type='SPECIFIC', assignments__student=self) |
+                        models.Q(target_type='ALL', batch=profile.batch) |
+                        models.Q(target_type='ALL', batch__isnull=True)
+                    ).distinct()
                 return qs
-        return Exam.objects.none()
+            return Exam.objects.filter(
+                assignments__student=self,
+                status__in=['PUBLISHED', 'SCHEDULED', 'COMPLETED']
+            ).distinct()
 
     def get_visible_questions(self):
         """

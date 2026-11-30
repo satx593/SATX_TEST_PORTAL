@@ -245,6 +245,17 @@
         </div>
     </div>
 </div>
+
+<!-- Floating AI Object / Mobile Phone Warning Banner -->
+<div id="objectWarningBanner" class="position-fixed shadow-lg text-center" style="display:none; top: 18px; left: 50%; transform: translateX(-50%); z-index: 99999; background: linear-gradient(135deg, #991b1b, #ef4444); color: #ffffff; border-radius: 12px; padding: 14px 30px; border: 2px solid #fca5a5; box-shadow: 0 10px 30px rgba(239,68,68,0.6); min-width: 420px;">
+    <div class="d-flex align-items-center justify-content-center gap-3">
+        <i class="bi bi-phone-fill fs-2 text-warning animate-pulse"></i>
+        <div class="text-start">
+            <strong class="d-block text-white" style="font-size: 1.1rem;"><i class="bi bi-exclamation-octagon-fill me-1 text-warning"></i>WARNING: Unauthorized Object / Mobile Phone!</strong>
+            <small style="font-size: 0.88rem; opacity: 0.95;">Please do not use mobile phones or external objects. Keep hands visible on keyboard/mouse.</small>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
@@ -320,16 +331,22 @@
         document.getElementById('fullscreenOverlayModal').style.display = 'none';
     }
 
-    document.addEventListener('fullscreenchange', function() {
-        if (!isFullscreenActive() && !isExamSubmitted) {
-            checkFullscreenState();
-            handleTabSwitch('FULLSCREEN_EXIT', 'Candidate exited fullscreen mode');
-        }
+    // macOS & Cross-browser Fullscreen Listeners
+    let examEntryGracePeriod = true;
+    setTimeout(() => { examEntryGracePeriod = false; }, 2500);
+
+    ['fullscreenchange', 'webkitfullscreenchange', 'mozfullscreenchange', 'MSFullscreenChange'].forEach(evt => {
+        document.addEventListener(evt, function() {
+            if (!isFullscreenActive() && !isExamSubmitted && !examEntryGracePeriod) {
+                checkFullscreenState();
+                handleTabSwitch('FULLSCREEN_EXIT', 'Candidate exited fullscreen mode');
+            }
+        });
     });
 
-    // Initial Fullscreen check after page load
+    // Initial Fullscreen check after page load (with Mac compatibility buffer)
     window.addEventListener('load', function() {
-        setTimeout(checkFullscreenState, 600);
+        setTimeout(checkFullscreenState, 1200);
         updateWarningBadgeUI();
     });
 
@@ -412,11 +429,25 @@
         }
     });
 
-    // Anti-Cheat Restrictions (allow paste in code editor textareas)
+    // Anti-Cheat Restrictions with Windows & macOS Support (allow paste in code editor textareas)
     document.addEventListener('contextmenu', e => { if (!e.target.classList.contains('font-monospace')) e.preventDefault(); });
-    document.addEventListener('copy', e => { if (!e.target.classList.contains('font-monospace')) e.preventDefault(); });
-    document.addEventListener('paste', e => { if (!e.target.classList.contains('font-monospace')) e.preventDefault(); });
-    document.addEventListener('cut', e => { if (!e.target.classList.contains('font-monospace')) e.preventDefault(); });
+    document.addEventListener('copy', e => { if (!e.target.classList.contains('font-monospace') && e.target.tagName !== 'TEXTAREA') e.preventDefault(); });
+    document.addEventListener('paste', e => { if (!e.target.classList.contains('font-monospace') && e.target.tagName !== 'TEXTAREA') e.preventDefault(); });
+    document.addEventListener('cut', e => { if (!e.target.classList.contains('font-monospace') && e.target.tagName !== 'TEXTAREA') e.preventDefault(); });
+
+    // macOS (Cmd) & Windows (Ctrl) Keyboard Shortcut Protection
+    document.addEventListener('keydown', function(e) {
+        const isMod = e.ctrlKey || e.metaKey; // Handles Command key on macOS
+        if (isMod && ['c', 'v', 'x', 'a', 'r', 'u', 'w', 't', 'p', 's'].includes(e.key.toLowerCase())) {
+            if (!e.target.classList.contains('font-monospace') && e.target.tagName !== 'TEXTAREA') {
+                e.preventDefault();
+                return false;
+            }
+        }
+        if (['F11', 'F12'].includes(e.key)) {
+            e.preventDefault();
+        }
+    });
 
     // 5. Countdown Timer
     function updateTimer() {
@@ -539,19 +570,29 @@
             });
 
         } else if (q.type === 'THEORY') {
-            // ── THEORY QUESTION: sentence / paragraph typing ──────────────
+            // ── THEORY QUESTION: sentence / paragraph typing + Voice Dictation ──
             const currentTheory = theoryAnswers[q.id] || '';
             container.innerHTML = `
                 <div class="card p-3 border rounded-3 bg-light shadow-sm">
-                    <label class="form-label fw-bold text-primary mb-2">
-                        <i class="bi bi-pencil-square me-1"></i>Type your answer in full sentence(s):
-                    </label>
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <label class="form-label fw-bold text-primary mb-0">
+                            <i class="bi bi-pencil-square me-1"></i>Type or Speak your answer in sentence format:
+                        </label>
+                        <div class="d-flex align-items-center gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-danger shadow-sm" id="voiceBtn_${q.id}" onclick="toggleVoiceDictation(${q.id})" title="Answer using microphone speech-to-text">
+                                <i class="bi bi-mic-fill me-1"></i><span id="voiceBtnText_${q.id}">Speak Answer (Voice)</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div id="voiceStatus_${q.id}" class="alert alert-danger py-2 px-3 small fw-semibold mb-2" style="display: none;">
+                        <i class="bi bi-record-circle-fill text-danger me-1"></i><strong>Microphone Active:</strong> Listening and transcribing your voice answer live... Click "Stop Dictation" when finished.
+                    </div>
                     <textarea class="form-control bg-white font-sans" id="theory_input_${q.id}" rows="6"
-                        placeholder="Write your explanation or answer sentence here..."
+                        placeholder="Type your explanation or click 'Speak Answer (Voice)' to dictate via microphone..."
                         style="resize: vertical; font-size: 0.95rem; line-height: 1.6;"
                         oninput="handleTheoryChange(${q.id}, this.value)">${escHtml(currentTheory)}</textarea>
                     <div class="d-flex justify-content-between align-items-center mt-3">
-                        <small class="text-muted"><i class="bi bi-info-circle me-1"></i>Your response is automatically saved as you type.</small>
+                        <small class="text-muted"><i class="bi bi-info-circle me-1"></i>Auto-saved as you type or speak. Evaluated on key concepts.</small>
                         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="clearTheoryAnswer(${q.id})">
                             <i class="bi bi-eraser me-1"></i>Clear Answer
                         </button>
@@ -730,6 +771,89 @@
         renderPalette();
     }
 
+    // Voice Dictation (Speech-to-Text) for Theory Questions - Mac & Windows Supported
+    let activeRecognition = null;
+    let activeVoiceQId = null;
+
+    function toggleVoiceDictation(qId) {
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRec) {
+            alert("Speech recognition is not supported in this browser. Please use Google Chrome or Safari.");
+            return;
+        }
+
+        const btnText = document.getElementById(`voiceBtnText_${qId}`);
+        const statusEl = document.getElementById(`voiceStatus_${qId}`);
+        const voiceBtn = document.getElementById(`voiceBtn_${qId}`);
+
+        if (activeRecognition && activeVoiceQId === qId) {
+            activeRecognition.stop();
+            activeRecognition = null;
+            activeVoiceQId = null;
+            if (btnText) btnText.innerText = "Speak Answer (Voice)";
+            if (voiceBtn) voiceBtn.className = "btn btn-sm btn-outline-danger shadow-sm";
+            if (statusEl) statusEl.style.display = 'none';
+            return;
+        }
+
+        if (activeRecognition) {
+            activeRecognition.stop();
+        }
+
+        try {
+            const recognition = new SpeechRec();
+            recognition.continuous = true;
+            recognition.interimResults = true;
+            recognition.lang = 'en-US';
+
+            recognition.onstart = function() {
+                activeVoiceQId = qId;
+                activeRecognition = recognition;
+                if (btnText) btnText.innerText = "Stop Dictation";
+                if (voiceBtn) voiceBtn.className = "btn btn-sm btn-danger shadow-sm animate-pulse";
+                if (statusEl) statusEl.style.display = 'block';
+            };
+
+            recognition.onresult = function(event) {
+                let transcriptStr = '';
+                for (let i = event.resultIndex; i < event.results.length; ++i) {
+                    if (event.results[i].isFinal) {
+                        transcriptStr += event.results[i][0].transcript + ' ';
+                    }
+                }
+                const textarea = document.getElementById(`theory_input_${qId}`);
+                if (textarea && transcriptStr.trim()) {
+                    const currentVal = textarea.value.trim();
+                    const newVal = currentVal ? `${currentVal} ${transcriptStr.trim()}` : transcriptStr.trim();
+                    textarea.value = newVal;
+                    handleTheoryChange(qId, newVal);
+                }
+            };
+
+            recognition.onerror = function(event) {
+                console.log("Speech recognition error:", event.error);
+                if (btnText) btnText.innerText = "Speak Answer (Voice)";
+                if (voiceBtn) voiceBtn.className = "btn btn-sm btn-outline-danger shadow-sm";
+                if (statusEl) statusEl.style.display = 'none';
+                activeRecognition = null;
+                activeVoiceQId = null;
+            };
+
+            recognition.onend = function() {
+                if (btnText) btnText.innerText = "Speak Answer (Voice)";
+                if (voiceBtn) voiceBtn.className = "btn btn-sm btn-outline-danger shadow-sm";
+                if (statusEl) statusEl.style.display = 'none';
+                activeRecognition = null;
+                activeVoiceQId = null;
+            };
+
+            recognition.start();
+        } catch (e) {
+            console.error(e);
+            alert("Could not start voice recognition: " + e.message);
+        }
+    }
+
     function selectOption(qId, letter) {
         studentAnswers[qId] = letter;
         renderQuestion(currentIndex);
@@ -845,9 +969,11 @@
     const cameraBanner = document.getElementById('cameraFocusBanner');
     const cameraBannerDetail = document.getElementById('cameraFocusBannerDetail');
     const proctorAlertMsg = document.getElementById('proctorAlertMsg');
+    const objectBanner = document.getElementById('objectWarningBanner');
 
     let cameraCheckInterval = null;
     let lastCamWarningTime = 0;
+    let lastObjWarningTime = 0;
 
     function showCameraFocusWarning(type, message) {
         const now = Date.now();
@@ -866,9 +992,26 @@
 
     function hideCameraFocusWarning() {
         if (cameraBanner) cameraBanner.style.display = 'none';
-        if (proctorAlertMsg) {
+        if (proctorAlertMsg && (!objectBanner || objectBanner.style.display === 'none')) {
             proctorAlertMsg.innerHTML = `<span class="text-success small"><i class="bi bi-check-circle-fill me-1"></i>Face detected &amp; focused</span>`;
         }
+    }
+
+    function showObjectWarning(type, message) {
+        const now = Date.now();
+        if (objectBanner) objectBanner.style.display = 'block';
+        if (proctorAlertMsg) {
+            proctorAlertMsg.innerHTML = `<span class="text-danger fw-bold"><i class="bi bi-phone-fill me-1"></i>Do NOT Use Objects / Mobile!</span>`;
+        }
+        if (now - lastObjWarningTime > 6000) {
+            lastObjWarningTime = now;
+            playWarningBeep();
+            logProctoringEvent('OBJECT_DETECTED', message);
+        }
+    }
+
+    function hideObjectWarning() {
+        if (objectBanner) objectBanner.style.display = 'none';
     }
 
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
@@ -890,6 +1033,7 @@
                     const imgData = ctx.getImageData(0, 0, 64, 48).data;
                     let totalBrightness = 0;
                     let skinPixels = 0;
+                    let darkObjectPixels = 0;
                     let pixelDiff = 0;
                     const totalPixels = 64 * 48;
 
@@ -905,6 +1049,11 @@
                             skinPixels++;
                         }
 
+                        // Sharp pitch dark/screen pixel detection (mobile devices / unauthorized objects)
+                        if (r < 22 && g < 22 && b < 22) {
+                            darkObjectPixels++;
+                        }
+
                         if (prevData) {
                             const diff = Math.abs(r - prevData[i]) + Math.abs(g - prevData[i+1]) + Math.abs(b - prevData[i+2]);
                             if (diff > 80) pixelDiff++;
@@ -913,16 +1062,23 @@
 
                     const avgBrightness = totalBrightness / totalPixels;
                     const skinRatio = skinPixels / totalPixels;
+                    const darkRatio = darkObjectPixels / totalPixels;
                     prevData = imgData;
 
                     if (avgBrightness < 12) {
                         showCameraFocusWarning('FACE_ABSENT', 'Please focus on camera! Camera is covered or dark.');
+                        hideObjectWarning();
                     } else if (skinRatio < 0.02) {
                         showCameraFocusWarning('FACE_ABSENT', 'Please focus on camera! No face detected in front of screen.');
+                        hideObjectWarning();
+                    } else if (darkRatio > 0.40 && avgBrightness > 20) {
+                        showObjectWarning('OBJECT_DETECTED', 'Unauthorized mobile phone or external object detected! Please do not use objects.');
                     } else if (pixelDiff > (totalPixels * 0.55)) {
                         showCameraFocusWarning('MULTIPLE_FACES', 'Please focus on camera! Multiple persons or movement detected.');
+                        hideObjectWarning();
                     } else {
                         hideCameraFocusWarning();
+                        hideObjectWarning();
                     }
                 }, 2200);
             })

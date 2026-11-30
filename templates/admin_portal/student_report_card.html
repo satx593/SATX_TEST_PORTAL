@@ -679,6 +679,12 @@
                     <div class="summary-td">{{ exam.pass_marks }}</div>
                 </div>
                 <div class="summary-col">
+                    <div class="summary-th">Grade</div>
+                    <div class="summary-td">
+                        <span class="badge {% if result.is_passed %}bg-success{% else %}bg-danger{% endif %} fs-6 px-2 py-1">{{ result.get_grade }}</span>
+                    </div>
+                </div>
+                <div class="summary-col">
                     <div class="summary-th">Final Status</div>
                     <div class="summary-td">
                         {% if result.is_passed %}

@@ -239,12 +239,14 @@
                             </div>
                         </td>
 
-                        <!-- Status -->
+                        <!-- Status & Grade -->
                         <td class="text-center">
                             {% if r.is_passed %}
-                            <span class="badge bg-success px-2 py-1"><i class="bi bi-check-circle me-1"></i>PASSED</span>
+                            <span class="badge bg-success px-2 py-1"><i class="bi bi-check-circle me-1"></i>PASS</span>
+                            <span class="badge bg-primary px-2 py-1">{{ r.get_grade }}</span>
                             {% else %}
-                            <span class="badge bg-danger px-2 py-1"><i class="bi bi-x-circle me-1"></i>FAILED</span>
+                            <span class="badge bg-danger px-2 py-1"><i class="bi bi-x-circle me-1"></i>FAIL</span>
+                            <span class="badge bg-secondary px-2 py-1">F</span>
                             {% endif %}
                         </td>
 
