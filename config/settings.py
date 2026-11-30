@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Load environment variables from .env
-load_dotenv(BASE_DIR / '.env')
+load_dotenv(BASE_DIR / '.env', override=True)
 
 # Security settings
 SECRET_KEY = os.getenv('SECRET_KEY')
@@ -105,11 +105,11 @@ AUTH_USER_MODEL = 'accounts.User'
 # Database Configuration - Railway MySQL
 
 DB_ENGINE = os.getenv('DB_ENGINE', 'django.db.backends.mysql')
-DB_NAME = os.getenv('DB_NAME', 'railway')
-DB_USER = os.getenv('DB_USER', 'root')
-DB_PASSWORD = os.getenv('DB_PASSWORD', 'XcmTrqqqRicZVuSPCRTRlYLJPRybOaAh')
-DB_HOST = os.getenv('DB_HOST', 'reseau.proxy.rlwy.net')
-DB_PORT = os.getenv('DB_PORT', '48337')
+DB_NAME = os.getenv('DB_NAME', 'satx_exam_portal')
+DB_USER = os.getenv('DB_USER', '')
+DB_PASSWORD = os.getenv('DB_PASSWORD', '')
+DB_HOST = os.getenv('DB_HOST', '127.0.0.1')
+DB_PORT = os.getenv('DB_PORT', '3306')
 
 DATABASES = {
     'default': {
@@ -119,14 +119,8 @@ DATABASES = {
         'PASSWORD': DB_PASSWORD,
         'HOST': DB_HOST,
         'PORT': DB_PORT,
-        'OPTIONS': {
-            'charset': 'utf8mb4',
-            'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
-        },
-        'CONN_MAX_AGE': 0,
     }
 }
-
 # Password validation
 AUTH_PASSWORD_VALIDATORS = [
     {
