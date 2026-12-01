@@ -423,8 +423,10 @@
         }
     });
 
+    let suppressBlurForMicPermission = false;
+
     window.addEventListener('blur', function() {
-        if (!isExamSubmitted) {
+        if (!isExamSubmitted && !suppressBlurForMicPermission) {
             handleTabSwitch('TAB_SWITCH', 'Student moved focus away from examination window');
         }
     });
@@ -470,6 +472,9 @@
 
     // 6. Render Question
     function renderQuestion(index) {
+        if (typeof isVoiceRecordingActive !== 'undefined' && isVoiceRecordingActive) {
+            stopVoiceRecording();
+        }
         currentIndex = index;
         const q = questions[index];
 
@@ -570,29 +575,35 @@
             });
 
         } else if (q.type === 'THEORY') {
-            // ── THEORY QUESTION: sentence / paragraph typing + Voice Dictation ──
+            // ── THEORY QUESTION: sentence / paragraph typing + Live Voice Recorder ──
             const currentTheory = theoryAnswers[q.id] || '';
             container.innerHTML = `
                 <div class="card p-3 border rounded-3 bg-light shadow-sm">
-                    <div class="d-flex justify-content-between align-items-center mb-2">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                         <label class="form-label fw-bold text-primary mb-0">
-                            <i class="bi bi-pencil-square me-1"></i>Type or Speak your answer in sentence format:
+                            <i class="bi bi-pencil-square me-1"></i>Type or Record Voice Answer (shows live as text):
                         </label>
                         <div class="d-flex align-items-center gap-2">
-                            <button type="button" class="btn btn-sm btn-outline-danger shadow-sm" id="voiceBtn_${q.id}" onclick="toggleVoiceDictation(${q.id})" title="Answer using microphone speech-to-text">
-                                <i class="bi bi-mic-fill me-1"></i><span id="voiceBtnText_${q.id}">Speak Answer (Voice)</span>
+                            <span class="badge bg-danger text-white font-monospace px-2 py-2 shadow-xs" id="voiceTimerBadge_${q.id}" style="display: none;">
+                                <i class="bi bi-record-circle-fill me-1"></i>REC <span id="voiceTimer_${q.id}">00:00</span>
+                            </span>
+                            <button type="button" class="btn btn-sm btn-outline-danger shadow-sm" id="voiceBtn_${q.id}" onclick="toggleVoiceDictation(${q.id})" title="Record answer via microphone — transcribed live as text">
+                                <i class="bi bi-mic-fill me-1"></i><span id="voiceBtnText_${q.id}">Record Voice Answer</span>
                             </button>
                         </div>
                     </div>
                     <div id="voiceStatus_${q.id}" class="alert alert-danger py-2 px-3 small fw-semibold mb-2" style="display: none;">
-                        <i class="bi bi-record-circle-fill text-danger me-1"></i><strong>Microphone Active:</strong> Listening and transcribing your voice answer live... Click "Stop Dictation" when finished.
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <span><i class="bi bi-soundwave text-danger me-1"></i><strong>Recording Audio (<span id="voiceStatusTime_${q.id}">00:00</span>):</strong> Converting your voice to text live below...</span>
+                            <span class="badge bg-white text-danger border border-danger">Click "Stop Recording" when done</span>
+                        </div>
                     </div>
                     <textarea class="form-control bg-white font-sans" id="theory_input_${q.id}" rows="6"
-                        placeholder="Type your explanation or click 'Speak Answer (Voice)' to dictate via microphone..."
+                        placeholder="Type your explanation here OR click 'Record Voice Answer' — your spoken words will convert to text automatically..."
                         style="resize: vertical; font-size: 0.95rem; line-height: 1.6;"
                         oninput="handleTheoryChange(${q.id}, this.value)">${escHtml(currentTheory)}</textarea>
                     <div class="d-flex justify-content-between align-items-center mt-3">
-                        <small class="text-muted"><i class="bi bi-info-circle me-1"></i>Auto-saved as you type or speak. Evaluated on key concepts.</small>
+                        <small class="text-muted"><i class="bi bi-info-circle me-1"></i>Voice answers show directly as editable text and auto-save continuously.</small>
                         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="clearTheoryAnswer(${q.id})">
                             <i class="bi bi-eraser me-1"></i>Clear Answer
                         </button>
@@ -764,94 +775,179 @@
     }
 
     function clearTheoryAnswer(qId) {
+        if (isVoiceRecordingActive && activeVoiceQId === qId) {
+            stopVoiceRecording();
+        }
         theoryAnswers[qId] = '';
+        voiceBaseText = '';
         const el = document.getElementById(`theory_input_${qId}`);
         if (el) el.value = '';
         autoSave(qId, '');
         renderPalette();
     }
 
-    // Voice Dictation (Speech-to-Text) for Theory Questions - Mac & Windows Supported
+    // Voice Recorder + Live Speech-to-Text for Theory Questions (with Running Recording Timer)
     let activeRecognition = null;
     let activeVoiceQId = null;
+    let isVoiceRecordingActive = false;
+    let voiceTimerInterval = null;
+    let voiceElapsedSeconds = 0;
+    let voiceBaseText = '';
+
+    function formatVoiceTime(sec) {
+        const m = Math.floor(sec / 60);
+        const s = sec % 60;
+        return (m < 10 ? '0' + m : m) + ':' + (s < 10 ? '0' + s : s);
+    }
+
+    function updateVoiceTimerDisplay(qId) {
+        const formatted = formatVoiceTime(voiceElapsedSeconds);
+        const t1 = document.getElementById(`voiceTimer_${qId}`);
+        const t2 = document.getElementById(`voiceStatusTime_${qId}`);
+        if (t1) t1.innerText = formatted;
+        if (t2) t2.innerText = formatted;
+    }
+
+    function stopVoiceRecording() {
+        isVoiceRecordingActive = false;
+        const qId = activeVoiceQId;
+        activeVoiceQId = null;
+
+        if (voiceTimerInterval) {
+            clearInterval(voiceTimerInterval);
+            voiceTimerInterval = null;
+        }
+        if (activeRecognition) {
+            try { activeRecognition.stop(); } catch (e) {}
+            activeRecognition = null;
+        }
+        if (qId !== null) {
+            const btnText = document.getElementById(`voiceBtnText_${qId}`);
+            const statusEl = document.getElementById(`voiceStatus_${qId}`);
+            const voiceBtn = document.getElementById(`voiceBtn_${qId}`);
+            const timerBadge = document.getElementById(`voiceTimerBadge_${qId}`);
+            if (btnText) btnText.innerText = "Record Voice Answer";
+            if (voiceBtn) voiceBtn.className = "btn btn-sm btn-outline-danger shadow-sm";
+            if (statusEl) statusEl.style.display = 'none';
+            if (timerBadge) timerBadge.style.display = 'none';
+
+            // Persist finalized text immediately
+            const textarea = document.getElementById(`theory_input_${qId}`);
+            if (textarea) {
+                theoryAnswers[qId] = textarea.value;
+                autoSave(qId, '');
+                renderPalette();
+            }
+        }
+        suppressBlurForMicPermission = false;
+    }
+
+    function startSpeechSession(qId) {
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRec) return;
+
+        const recognition = new SpeechRec();
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.lang = 'en-US';
+
+        recognition.onstart = function() {
+            suppressBlurForMicPermission = false;
+            activeRecognition = recognition;
+            const btnText = document.getElementById(`voiceBtnText_${qId}`);
+            const statusEl = document.getElementById(`voiceStatus_${qId}`);
+            const voiceBtn = document.getElementById(`voiceBtn_${qId}`);
+            const timerBadge = document.getElementById(`voiceTimerBadge_${qId}`);
+            if (btnText) btnText.innerText = "Stop Recording";
+            if (voiceBtn) voiceBtn.className = "btn btn-sm btn-danger shadow-sm animate-pulse";
+            if (statusEl) statusEl.style.display = 'block';
+            if (timerBadge) timerBadge.style.display = 'inline-block';
+        };
+
+        recognition.onresult = function(event) {
+            let sessionTranscript = '';
+            for (let i = 0; i < event.results.length; i++) {
+                sessionTranscript += event.results[i][0].transcript + ' ';
+            }
+            const cleanSpoken = sessionTranscript.replace(/\s+/g, ' ').trim();
+            const textarea = document.getElementById(`theory_input_${qId}`);
+            if (textarea) {
+                const combinedText = [voiceBaseText, cleanSpoken].filter(Boolean).join(' ');
+                textarea.value = combinedText;
+                textarea.scrollTop = textarea.scrollHeight;
+                theoryAnswers[qId] = combinedText;
+                handleTheoryChange(qId, combinedText);
+            }
+        };
+
+        recognition.onerror = function(event) {
+            suppressBlurForMicPermission = false;
+            console.log("Speech recognition error:", event.error);
+            if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+                alert("Microphone access denied or blocked. Please allow microphone permission in your browser.");
+                stopVoiceRecording();
+            }
+        };
+
+        recognition.onend = function() {
+            if (isVoiceRecordingActive && activeVoiceQId === qId) {
+                // Browser auto-stopped after a pause; lock current text and resume cleanly without resetting timer
+                const textarea = document.getElementById(`theory_input_${qId}`);
+                if (textarea) {
+                    voiceBaseText = textarea.value.trim();
+                }
+                try {
+                    startSpeechSession(qId);
+                } catch (e) {
+                    stopVoiceRecording();
+                }
+            } else {
+                activeRecognition = null;
+            }
+        };
+
+        try {
+            suppressBlurForMicPermission = true;
+            setTimeout(() => { suppressBlurForMicPermission = false; }, 6000);
+            recognition.start();
+        } catch (e) {
+            suppressBlurForMicPermission = false;
+            console.error(e);
+            stopVoiceRecording();
+        }
+    }
 
     function toggleVoiceDictation(qId) {
         const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SpeechRec) {
-            alert("Speech recognition is not supported in this browser. Please use Google Chrome or Safari.");
+            alert("Voice recording speech-to-text is not supported in this browser. Please use Google Chrome or Safari.");
             return;
         }
 
-        const btnText = document.getElementById(`voiceBtnText_${qId}`);
-        const statusEl = document.getElementById(`voiceStatus_${qId}`);
-        const voiceBtn = document.getElementById(`voiceBtn_${qId}`);
-
-        if (activeRecognition && activeVoiceQId === qId) {
-            activeRecognition.stop();
-            activeRecognition = null;
-            activeVoiceQId = null;
-            if (btnText) btnText.innerText = "Speak Answer (Voice)";
-            if (voiceBtn) voiceBtn.className = "btn btn-sm btn-outline-danger shadow-sm";
-            if (statusEl) statusEl.style.display = 'none';
+        if (isVoiceRecordingActive && activeVoiceQId === qId) {
+            stopVoiceRecording();
             return;
         }
 
-        if (activeRecognition) {
-            activeRecognition.stop();
+        if (isVoiceRecordingActive) {
+            stopVoiceRecording();
         }
 
-        try {
-            const recognition = new SpeechRec();
-            recognition.continuous = true;
-            recognition.interimResults = true;
-            recognition.lang = 'en-US';
+        const textarea = document.getElementById(`theory_input_${qId}`);
+        voiceBaseText = textarea ? textarea.value.trim() : (theoryAnswers[qId] || '').trim();
+        activeVoiceQId = qId;
+        isVoiceRecordingActive = true;
+        voiceElapsedSeconds = 0;
+        updateVoiceTimerDisplay(qId);
 
-            recognition.onstart = function() {
-                activeVoiceQId = qId;
-                activeRecognition = recognition;
-                if (btnText) btnText.innerText = "Stop Dictation";
-                if (voiceBtn) voiceBtn.className = "btn btn-sm btn-danger shadow-sm animate-pulse";
-                if (statusEl) statusEl.style.display = 'block';
-            };
+        if (voiceTimerInterval) clearInterval(voiceTimerInterval);
+        voiceTimerInterval = setInterval(() => {
+            if (!isVoiceRecordingActive) return;
+            voiceElapsedSeconds++;
+            updateVoiceTimerDisplay(qId);
+        }, 1000);
 
-            recognition.onresult = function(event) {
-                let transcriptStr = '';
-                for (let i = event.resultIndex; i < event.results.length; ++i) {
-                    if (event.results[i].isFinal) {
-                        transcriptStr += event.results[i][0].transcript + ' ';
-                    }
-                }
-                const textarea = document.getElementById(`theory_input_${qId}`);
-                if (textarea && transcriptStr.trim()) {
-                    const currentVal = textarea.value.trim();
-                    const newVal = currentVal ? `${currentVal} ${transcriptStr.trim()}` : transcriptStr.trim();
-                    textarea.value = newVal;
-                    handleTheoryChange(qId, newVal);
-                }
-            };
-
-            recognition.onerror = function(event) {
-                console.log("Speech recognition error:", event.error);
-                if (btnText) btnText.innerText = "Speak Answer (Voice)";
-                if (voiceBtn) voiceBtn.className = "btn btn-sm btn-outline-danger shadow-sm";
-                if (statusEl) statusEl.style.display = 'none';
-                activeRecognition = null;
-                activeVoiceQId = null;
-            };
-
-            recognition.onend = function() {
-                if (btnText) btnText.innerText = "Speak Answer (Voice)";
-                if (voiceBtn) voiceBtn.className = "btn btn-sm btn-outline-danger shadow-sm";
-                if (statusEl) statusEl.style.display = 'none';
-                activeRecognition = null;
-                activeVoiceQId = null;
-            };
-
-            recognition.start();
-        } catch (e) {
-            console.error(e);
-            alert("Could not start voice recognition: " + e.message);
-        }
+        startSpeechSession(qId);
     }
 
     function selectOption(qId, letter) {
@@ -949,10 +1045,16 @@
     }
 
     function confirmSubmit() {
+        if (isVoiceRecordingActive) {
+            stopVoiceRecording();
+        }
         let answeredCount = 0;
         let reviewCount = 0;
         questions.forEach(q => {
-            if (studentAnswers[q.id]) answeredCount++;
+            const hasAns = (q.type === 'THEORY')
+                ? !!(theoryAnswers[q.id] && theoryAnswers[q.id].trim())
+                : (q.type === 'CODING' ? !!((window.savedCode && window.savedCode[q.id]) || studentAnswers[q.id]) : !!studentAnswers[q.id]);
+            if (hasAns) answeredCount++;
             if (reviewStatus[q.id]) reviewCount++;
         });
 

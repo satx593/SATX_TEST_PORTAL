@@ -56,10 +56,11 @@
                 <div class="col-md-2">
                     <select name="pdf" class="form-select">
                         <option value="">-- All Question Sources --</option>
-                        {% for pdf in pdf_sources %}
-                        <option value="{{ pdf }}" {% if selected_pdf == pdf %}selected{% endif %}>📄 {{ pdf }}</option>
+                        {% for src in pdf_sources %}
+                        <option value="{{ src.key }}" {% if selected_pdf == src.key %}selected{% endif %}>
+                            {% if src.is_pdf %}📄 {{ src.title }}{% else %}✏️ {{ src.title }}{% endif %} ({{ src.count }})
+                        </option>
                         {% endfor %}
-                        <option value="__manual__" {% if selected_pdf == '__manual__' %}selected{% endif %}>✏️ Manual Entry Questions</option>
                     </select>
                 </div>
                 <div class="col-md-2">
@@ -89,21 +90,48 @@
         </div>
     </div>
 
-    <!-- Bulk Action Bar -->
-    <div id="qBulkBar" class="card card-pumo mb-3 border-danger d-none">
-        <div class="card-body py-2 d-flex align-items-center gap-3">
-            <span class="fw-semibold text-danger"><i class="bi bi-check2-square me-1"></i><span id="qSelectedCount">0</span> question(s) selected</span>
-            <form method="POST" id="bulkDeleteQForm" onsubmit="return confirm('Permanently delete all selected questions?');">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="bulk_delete_questions">
-                <div id="bulkQIds"></div>
-                <button type="submit" class="btn btn-sm btn-danger"><i class="bi bi-trash me-1"></i>Delete Selected</button>
-            </form>
-            <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" onclick="clearQSelection()">
-                <i class="bi bi-x-circle me-1"></i>Clear
-            </button>
+    <!-- Global Select All & Bulk Delete Bar -->
+    {% if total_questions_count > 0 %}
+    <div id="qGlobalControlBar" class="card card-pumo mb-3 border-light shadow-xs bg-white">
+        <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div class="d-flex align-items-center gap-3">
+                <div class="form-check mb-0">
+                    <input type="checkbox" class="form-check-input" id="selectAllQ" onchange="toggleSelectAllQ(this)" style="cursor: pointer;">
+                    <label class="form-check-label fw-bold text-primary mb-0" for="selectAllQ" style="cursor: pointer;">
+                        Select All Questions ({{ total_questions_count }})
+                    </label>
+                </div>
+                <span class="badge bg-light text-dark border" id="qSelectedBadge">0 selected</span>
+            </div>
+
+            <div class="d-flex align-items-center gap-2">
+                <!-- Delete Selected Form -->
+                <form method="POST" id="bulkDeleteQForm" class="m-0 d-none" onsubmit="return confirm('Permanently delete the ' + document.querySelectorAll('.q-cb:checked').length + ' selected question(s)?');">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="bulk_delete_questions">
+                    <div id="bulkQIds"></div>
+                    <button type="submit" class="btn btn-sm btn-danger shadow-xs">
+                        <i class="bi bi-trash-fill me-1"></i>Delete Selected (<span id="qSelectedCount">0</span>)
+                    </button>
+                </form>
+
+                <button type="button" id="clearSelectionBtn" class="btn btn-sm btn-outline-secondary d-none" onclick="clearQSelection()">
+                    <i class="bi bi-x-circle me-1"></i>Clear Selection
+                </button>
+
+                <!-- One-Click Delete All Form -->
+                <form method="POST" class="m-0" onsubmit="return confirm('WARNING: Are you sure you want to permanently delete ALL {{ total_questions_count }} approved question(s) in your Question Bank? This cannot be undone!');">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="bulk_delete_questions">
+                    <input type="hidden" name="delete_all" value="true">
+                    <button type="submit" class="btn btn-sm btn-outline-danger fw-semibold">
+                        <i class="bi bi-trash3-fill me-1"></i>Delete All Questions ({{ total_questions_count }})
+                    </button>
+                </form>
+            </div>
         </div>
     </div>
+    {% endif %}
 
     <!-- Questions List Grouped by PDF Source -->
     {% for group in grouped_questions %}
@@ -116,14 +144,14 @@
                 </div>
                 <div>
                     <div class="d-flex align-items-center gap-2 flex-wrap">
-                        <h5 class="fw-bold mb-0 text-dark">{{ group.pdf_name }}</h5>
+                        <h5 class="fw-bold mb-0 text-dark">{{ group.title }}</h5>
                         <span class="badge bg-danger text-white rounded-pill px-2 py-1 small">PDF Document</span>
                         {% if group.course %}
                         <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2 py-1 small">{{ group.course.code }}</span>
                         {% endif %}
                     </div>
                     <small class="text-muted d-block mt-1">
-                        <i class="bi bi-collection me-1"></i>Isolated PDF Question Set &bull; {{ group.questions|length }} Question{{ group.questions|length|pluralize }} in this PDF
+                        <i class="bi bi-collection me-1"></i>{{ group.subtitle }} &bull; {{ group.questions|length }} Question{{ group.questions|length|pluralize }}
                     </small>
                 </div>
                 {% else %}
@@ -136,7 +164,7 @@
                         <span class="badge bg-primary text-white rounded-pill px-2 py-1 small">Direct Creation</span>
                     </div>
                     <small class="text-muted d-block mt-1">
-                        <i class="bi bi-collection me-1"></i>Questions created manually via portal &bull; {{ group.questions|length }} Question{{ group.questions|length|pluralize }}
+                        <i class="bi bi-collection me-1"></i>{{ group.subtitle }} &bull; {{ group.questions|length }} Question{{ group.questions|length|pluralize }}
                     </small>
                 </div>
                 {% endif %}
@@ -927,40 +955,76 @@ function selectCorrectOptionDirect(questionId, optionLetter, event) {
 }
 function toggleSelectAllQ(masterCb) {
     document.querySelectorAll('.q-cb').forEach(cb => cb.checked = masterCb.checked);
+    document.querySelectorAll('.group-master-cb').forEach(gcb => {
+        gcb.checked = masterCb.checked;
+        gcb.indeterminate = false;
+    });
     updateQBulkBar();
 }
 
 function clearQSelection() {
     document.querySelectorAll('.q-cb').forEach(cb => cb.checked = false);
-    document.getElementById('selectAllQ').checked = false;
+    document.querySelectorAll('.group-master-cb').forEach(gcb => {
+        gcb.checked = false;
+        gcb.indeterminate = false;
+    });
+    const master = document.getElementById('selectAllQ');
+    if (master) {
+        master.checked = false;
+        master.indeterminate = false;
+    }
     updateQBulkBar();
 }
 
 function updateQBulkBar() {
     const checked = document.querySelectorAll('.q-cb:checked');
-    const bar = document.getElementById('qBulkBar');
-    document.getElementById('qSelectedCount').innerText = checked.length;
-
-    // Sync master checkbox state
     const all = document.querySelectorAll('.q-cb');
+
+    const countSpan = document.getElementById('qSelectedCount');
+    if (countSpan) countSpan.innerText = checked.length;
+
+    const badge = document.getElementById('qSelectedBadge');
+    if (badge) badge.innerText = checked.length + ' selected';
+
+    // Sync per-group master checkboxes
+    document.querySelectorAll('table').forEach(tbl => {
+        const gMaster = tbl.querySelector('.group-master-cb');
+        const tblCbs = tbl.querySelectorAll('.q-cb');
+        if (gMaster && tblCbs.length) {
+            const tblChecked = tbl.querySelectorAll('.q-cb:checked').length;
+            gMaster.checked = (tblChecked === tblCbs.length);
+            gMaster.indeterminate = (tblChecked > 0 && tblChecked < tblCbs.length);
+        }
+    });
+
+    // Sync global master checkbox state
     const master = document.getElementById('selectAllQ');
-    master.checked = all.length > 0 && checked.length === all.length;
-    master.indeterminate = checked.length > 0 && checked.length < all.length;
+    if (master) {
+        master.checked = all.length > 0 && checked.length === all.length;
+        master.indeterminate = checked.length > 0 && checked.length < all.length;
+    }
+
+    const delForm = document.getElementById('bulkDeleteQForm');
+    const clearBtn = document.getElementById('clearSelectionBtn');
+    const container = document.getElementById('bulkQIds');
 
     if (checked.length > 0) {
-        bar.classList.remove('d-none');
-        // Populate hidden question_ids inputs
-        const container = document.getElementById('bulkQIds');
-        container.innerHTML = '';
-        checked.forEach(cb => {
-            const inp = document.createElement('input');
-            inp.type = 'hidden';
-            inp.name = 'question_ids';
-            inp.value = cb.value;
-            container.appendChild(inp);
-        });
+        if (delForm) delForm.classList.remove('d-none');
+        if (clearBtn) clearBtn.classList.remove('d-none');
+        if (container) {
+            container.innerHTML = '';
+            checked.forEach(cb => {
+                const inp = document.createElement('input');
+                inp.type = 'hidden';
+                inp.name = 'question_ids';
+                inp.value = cb.value;
+                container.appendChild(inp);
+            });
+        }
     } else {
-        bar.classList.add('d-none');
+        if (delForm) delForm.classList.add('d-none');
+        if (clearBtn) clearBtn.classList.add('d-none');
+        if (container) container.innerHTML = '';
     }
 }
 

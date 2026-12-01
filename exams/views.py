@@ -108,6 +108,51 @@ def _process_test_cases(post_data):
     return sample_in, sample_out, hidden_in, hidden_out
 
 
+def _group_questions_by_pdf(questions_qs):
+    """
+    Groups questions by their PDF import source cleanly so each uploaded PDF is isolated
+    with its own metadata and safe alphanumeric `dom_key` for JS/CSS selectors.
+    """
+    grouped = OrderedDict()
+    for q in questions_qs:
+        if q.pdf_import_id:
+            grp_id = f"imp_{q.pdf_import_id}"
+            pdf_label = (q.pdf_name or '').strip() or (q.pdf_import.pdf_name if q.pdf_import else '') or f"PDF_Import_{q.pdf_import_id}.pdf"
+            is_pdf = True
+            subtitle = f"Uploaded PDF #{q.pdf_import_id}"
+        elif q.pdf_name and q.pdf_name.strip():
+            pdf_label = q.pdf_name.strip()
+            grp_id = f"name_{pdf_label}"
+            is_pdf = True
+            subtitle = "Uploaded PDF Document"
+        elif q.topic and 'pdf' in q.topic.lower():
+            c_code = q.course.code if q.course else 'General'
+            grp_id = f"legacy_pdf_{q.course_id or 0}"
+            pdf_label = f"PDF Import ({c_code})"
+            is_pdf = True
+            subtitle = "Imported PDF Question Set"
+        else:
+            grp_id = "__manual__"
+            pdf_label = "Manual / Direct Entry Questions"
+            is_pdf = False
+            subtitle = "Questions created manually via portal"
+
+        if grp_id not in grouped:
+            dom_key = f"grp_{len(grouped) + 1}"
+            grouped[grp_id] = {
+                'key': grp_id,
+                'dom_key': dom_key,
+                'pdf_name': pdf_label if is_pdf else '',
+                'title': pdf_label,
+                'subtitle': subtitle,
+                'is_pdf': is_pdf,
+                'course': q.course,
+                'questions': []
+            }
+        grouped[grp_id]['questions'].append(q)
+    return list(grouped.values())
+
+
 @trainer_required
 def question_bank(request):
     """Question Bank with filtering, searching, and manual creation, isolated by course."""
@@ -345,9 +390,14 @@ def question_bank(request):
             return redirect('question_bank')
 
         elif action == 'bulk_delete_questions':
-            q_ids = request.POST.getlist('question_ids')
-            deleted_count, _ = visible_questions.filter(id__in=q_ids).delete()
-            messages.success(request, f"{deleted_count} question(s) deleted from the Question Bank.")
+            delete_all_flag = request.POST.get('delete_all') == 'true'
+            if delete_all_flag:
+                deleted_count, _ = visible_questions.filter(is_approved=True).delete()
+                messages.success(request, f"All {deleted_count} question(s) deleted from the Question Bank.")
+            else:
+                q_ids = request.POST.getlist('question_ids')
+                deleted_count, _ = visible_questions.filter(id__in=q_ids).delete()
+                messages.success(request, f"{deleted_count} selected question(s) deleted from the Question Bank.")
             return redirect('question_bank')
 
     # Filter questions
@@ -357,16 +407,11 @@ def question_bank(request):
     q_query = request.GET.get('q')
     q_pdf = request.GET.get('pdf')
 
-    all_approved = visible_questions.filter(is_approved=True)
-    pdf_sources = (
-        all_approved.exclude(pdf_name='')
-        .exclude(pdf_name__isnull=True)
-        .values_list('pdf_name', flat=True)
-        .distinct()
-        .order_by('pdf_name')
-    )
+    all_approved = visible_questions.filter(is_approved=True).select_related('course', 'pdf_import').prefetch_related('options').order_by('id')
+    all_groups = _group_questions_by_pdf(all_approved)
+    pdf_sources = [{'key': g['key'], 'title': g['title'], 'is_pdf': g['is_pdf'], 'count': len(g['questions'])} for g in all_groups]
 
-    questions = all_approved.select_related('course', 'pdf_import').prefetch_related('options').order_by('id')
+    questions = all_approved
     if q_type:
         questions = questions.filter(question_type=q_type)
     if q_diff:
@@ -377,28 +422,23 @@ def question_bank(request):
         questions = questions.filter(question_text__icontains=q_query)
     if q_pdf:
         if q_pdf == '__manual__':
-            questions = questions.filter(Q(pdf_name='') | Q(pdf_name__isnull=True))
+            questions = questions.filter(Q(pdf_name='') | Q(pdf_name__isnull=True), pdf_import__isnull=True).exclude(topic__icontains='pdf')
+        elif q_pdf.startswith('imp_') and q_pdf[4:].isdigit():
+            questions = questions.filter(pdf_import_id=int(q_pdf[4:]))
+        elif q_pdf.startswith('legacy_pdf_') and q_pdf[11:].isdigit():
+            cid = int(q_pdf[11:])
+            legacy_qs = questions.filter(Q(pdf_name='') | Q(pdf_name__isnull=True), pdf_import__isnull=True, topic__icontains='pdf')
+            questions = legacy_qs.filter(course_id=cid) if cid > 0 else legacy_qs.filter(course__isnull=True)
+        elif q_pdf.startswith('name_'):
+            questions = questions.filter(pdf_name=q_pdf[5:])
         else:
             questions = questions.filter(pdf_name=q_pdf)
 
-    # Group questions by PDF so each PDF is cleanly separated with its own header and #1..#N numbering
-    grouped_questions = OrderedDict()
-    for q in questions:
-        grp_key = q.pdf_name.strip() if q.pdf_name else '__manual__'
-        if grp_key not in grouped_questions:
-            grouped_questions[grp_key] = {
-                'key': grp_key,
-                'pdf_name': q.pdf_name.strip() if q.pdf_name else '',
-                'title': q.pdf_name.strip() if q.pdf_name else 'Manual / Direct Entry Questions',
-                'is_pdf': bool(q.pdf_name),
-                'course': q.course,
-                'questions': []
-            }
-        grouped_questions[grp_key]['questions'].append(q)
+    grouped_list = _group_questions_by_pdf(questions)
 
     return render(request, 'trainer/question_bank.html', {
         'questions': questions,
-        'grouped_questions': list(grouped_questions.values()),
+        'grouped_questions': grouped_list,
         'pdf_sources': pdf_sources,
         'selected_pdf': q_pdf or '',
         'courses': handled_courses,
@@ -740,7 +780,7 @@ def pdf_review(request, import_id=0):
                 import_record.status = 'APPROVED'
                 import_record.save()
                 messages.success(request, f"Approved all {count} questions from '{import_record.pdf_name}' into Question Bank.")
-                return redirect(f"{reverse('question_bank')}?pdf={quote(import_record.pdf_name)}")
+                return redirect(f"{reverse('question_bank')}?pdf=imp_{import_record.id}")
             messages.success(request, f"Approved all {count} questions into Question Bank.")
             return redirect('question_bank')
 
@@ -770,7 +810,7 @@ def create_exam(request):
     """Exam scheduler and question picker supporting multi-course, specific student targeting, and PDF-separated questions."""
     courses = request.user.get_handled_courses().filter(is_active=True)
     batches = request.user.get_handled_batches().filter(is_active=True)
-    approved_questions = request.user.get_visible_questions().filter(is_approved=True).select_related('course')
+    approved_questions = request.user.get_visible_questions().filter(is_approved=True).select_related('course', 'pdf_import').order_by('id')
     visible_students = request.user.get_visible_students().select_related('student_profile', 'student_profile__course', 'student_profile__batch').order_by('first_name', 'username')
 
     if request.method == 'POST':
@@ -847,26 +887,14 @@ def create_exam(request):
         messages.success(request, f"Exam '{title}' created and published successfully for {course_codes}!")
         return redirect('trainer_dashboard')
 
-    # Group questions by PDF so each PDF is cleanly separated with its own header and #1..#N numbering
-    grouped_questions = OrderedDict()
-    for q in approved_questions.order_by('id'):
-        grp_key = q.pdf_name.strip() if q.pdf_name else '__manual__'
-        if grp_key not in grouped_questions:
-            grouped_questions[grp_key] = {
-                'key': grp_key,
-                'pdf_name': q.pdf_name.strip() if q.pdf_name else '',
-                'title': q.pdf_name.strip() if q.pdf_name else 'Manual / Direct Entry Questions',
-                'is_pdf': bool(q.pdf_name),
-                'course': q.course,
-                'questions': []
-            }
-        grouped_questions[grp_key]['questions'].append(q)
+    # Group questions by PDF so each PDF is cleanly separated and loadable via PDF dropdown
+    grouped_list = _group_questions_by_pdf(approved_questions)
 
     return render(request, 'trainer/create_exam.html', {
         'courses': courses,
         'batches': batches,
-        'questions': approved_questions.order_by('id'),
-        'grouped_questions': list(grouped_questions.values()),
+        'questions': approved_questions,
+        'grouped_questions': grouped_list,
         'students': visible_students,
         'has_handled_courses': courses.exists(),
     })
@@ -907,7 +935,7 @@ def edit_exam(request, exam_id):
     exam = get_object_or_404(request.user.get_visible_exams(), id=exam_id)
     courses = request.user.get_handled_courses().filter(is_active=True)
     batches = request.user.get_handled_batches().filter(is_active=True)
-    approved_questions = request.user.get_visible_questions().filter(is_approved=True).select_related('course')
+    approved_questions = request.user.get_visible_questions().filter(is_approved=True).select_related('course', 'pdf_import').order_by('id')
     # IDs of questions already in this exam
     selected_q_ids = set(ExamQuestion.objects.filter(exam=exam).values_list('question_id', flat=True))
 
