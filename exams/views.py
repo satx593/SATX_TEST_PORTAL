@@ -967,9 +967,13 @@ def edit_exam(request, exam_id):
 
         # Recalculate total marks
         exam.total_marks = sum(q.marks for q in ordered_questions) or exam.total_marks
-        exam.shuffle_questions = False
+        exam.shuffle_questions = (request.POST.get('shuffle_questions') == 'on') if 'shuffle_questions' in request.POST else exam.shuffle_questions
         exam.shuffle_options = False
         exam.save()
+
+        # Re-evaluate all existing Results if total_marks or pass_marks changed
+        for existing_result in Result.objects.filter(exam=exam).select_related('exam'):
+            existing_result.sync_pass_and_grade(save=True)
 
         # Rebuild exam questions in exact order
         ExamQuestion.objects.filter(exam=exam).delete()
@@ -1027,12 +1031,13 @@ def student_dashboard(request):
     """Student portal dashboard showing assigned examinations and scores for their enrolled course."""
     profile = getattr(request.user, 'student_profile', None)
 
-    # Auto-sync exams for student's enrolled course and batch
+    # Auto-sync exams targeting ALL candidates in student's enrolled course and batch (skip SPECIFIC exams)
     if profile and profile.course:
         applicable_exams = Exam.objects.filter(
-            course=profile.course,
+            Q(course=profile.course) | Q(courses=profile.course),
+            target_type='ALL',
             status__in=['PUBLISHED', 'SCHEDULED', 'COMPLETED']
-        )
+        ).distinct()
         if profile.batch:
             applicable_exams = applicable_exams.filter(Q(batch=profile.batch) | Q(batch__isnull=True))
         for ex in applicable_exams:
@@ -1041,16 +1046,25 @@ def student_dashboard(request):
     if profile and profile.course:
         assignments = ExamAssignment.objects.filter(
             student=request.user,
-            exam__course=profile.course
-        ).select_related('exam', 'exam__course', 'exam__batch')
-        completed_results = Result.objects.filter(
+            exam__status__in=['PUBLISHED', 'SCHEDULED', 'COMPLETED']
+        ).filter(
+            Q(exam__course=profile.course) | Q(exam__courses=profile.course) | Q(exam__target_type='SPECIFIC')
+        ).distinct().select_related('exam', 'exam__course', 'exam__batch')
+        completed_results_qs = Result.objects.filter(
             student=request.user,
-            exam__course=profile.course,
             is_published=True
-        ).select_related('exam', 'exam__course')
+        ).select_related('exam', 'exam__course').order_by('-score', '-percentage', '-created_at')
+        completed_results = list(completed_results_qs)
+        for res in completed_results:
+            res.sync_pass_and_grade(save=True)
+        completed_results.sort(key=lambda r: (float(r.score or 0), float(r.percentage or 0)), reverse=True)
     else:
-        assignments = ExamAssignment.objects.none()
-        completed_results = Result.objects.none()
+        assignments = ExamAssignment.objects.filter(
+            student=request.user,
+            exam__target_type='SPECIFIC',
+            exam__status__in=['PUBLISHED', 'SCHEDULED', 'COMPLETED']
+        ).select_related('exam', 'exam__course', 'exam__batch')
+        completed_results = []
 
     return render(request, 'student/dashboard.html', {
         'assignments': assignments,
@@ -1531,37 +1545,9 @@ def evaluate_coding_submission(code, question, max_marks):
 
 def compute_pass_and_grade(total_score, total_marks, pass_val):
     """
-    Computes strict pass/fail status and letter grade.
-    Strict rule: if total_score < pass_threshold or <= 0, strictly FAIL (is_passed=False, grade='F').
+    Computes strict pass/fail status and letter grade via single source of truth on Result model.
     """
-    total_score = Decimal(str(total_score or 0))
-    total_marks = Decimal(str(total_marks or 100))
-    pass_val = Decimal(str(pass_val or 0))
-
-    if pass_val > total_marks and total_marks > 0:
-        pass_threshold = (pass_val / Decimal('100.0')) * total_marks
-    else:
-        pass_threshold = pass_val
-
-    if total_score < pass_threshold or total_score <= 0:
-        is_passed = False
-        grade = 'F'
-    else:
-        is_passed = True
-        pct = ((total_score / total_marks) * Decimal('100.0')) if total_marks > 0 else Decimal('0.0')
-        if pct >= 90:
-            grade = 'A+'
-        elif pct >= 80:
-            grade = 'A'
-        elif pct >= 70:
-            grade = 'B'
-        elif pct >= 60:
-            grade = 'C'
-        elif pct >= 50:
-            grade = 'D'
-        else:
-            grade = 'E'
-
+    is_passed, grade, pass_threshold, _ = Result.compute_pass_and_grade(total_score, total_marks, pass_val)
     return is_passed, grade, pass_threshold
 
 
@@ -1796,16 +1782,16 @@ def student_results(request):
                 r.grade = grd
                 r.save()
             else:
-                # Ensure strict pass/fail threshold and grade calculation for all results
-                total_marks = Decimal(str(exam.total_marks or 100))
-                pass_val = Decimal(str(exam.pass_marks or 0))
-                is_p, grd, _ = compute_pass_and_grade(r.score, total_marks, pass_val)
-                if r.is_passed != is_p or r.grade != grd:
-                    r.is_passed = is_p
-                    r.grade = grd
-                    r.save(update_fields=['is_passed', 'grade'])
+                # Ensure strict pass/fail threshold, percentage, and grade calculation for all results
+                r.sync_pass_and_grade(save=True)
+        else:
+            r.sync_pass_and_grade(save=True)
 
-    results_list = list(results)
+    results_list = sorted(
+        list(results),
+        key=lambda r: (float(r.score or 0), float(r.percentage or 0), r.created_at),
+        reverse=True
+    )
     for r in results_list:
         if r.session and r.answers_approved:
             r.answers_list = list(

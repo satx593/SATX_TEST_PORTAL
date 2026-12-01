@@ -125,6 +125,7 @@ class PDFQuestionImport(models.Model):
 class Exam(models.Model):
     EXAM_TYPES = (
         ('MCQ', 'MCQ Examination'),
+        ('THEORY', 'Theory Examination'),
         ('CODING', 'Coding Examination'),
         ('PRACTICAL', 'Practical Examination'),
     )
@@ -303,6 +304,59 @@ class Result(models.Model):
 
     def __str__(self):
         return f"{self.student.username} - {self.exam.title}: {self.score}/{self.exam.total_marks} ({self.get_grade()})"
+
+    @staticmethod
+    def compute_pass_and_grade(total_score, total_marks, pass_val):
+        from decimal import Decimal
+        total_score = Decimal(str(total_score or 0))
+        total_marks = Decimal(str(total_marks or 100))
+        pass_val = Decimal(str(pass_val or 0))
+
+        if pass_val > total_marks and total_marks > 0:
+            pass_threshold = (pass_val / Decimal('100.0')) * total_marks
+        else:
+            pass_threshold = pass_val
+
+        pct = ((total_score / total_marks) * Decimal('100.0')).quantize(Decimal('0.01')) if total_marks > 0 else Decimal('0.0')
+
+        if total_score < pass_threshold or total_score <= 0:
+            is_passed = False
+            grade = 'F'
+        else:
+            is_passed = True
+            if pct >= 90:
+                grade = 'A+'
+            elif pct >= 80:
+                grade = 'A'
+            elif pct >= 70:
+                grade = 'B'
+            elif pct >= 60:
+                grade = 'C'
+            elif pct >= 50:
+                grade = 'D'
+            else:
+                grade = 'E'
+
+        return is_passed, grade, pass_threshold, pct
+
+    def sync_pass_and_grade(self, save=True):
+        """Re-evaluates percentage, is_passed, and grade strictly against the exam's total_marks & pass_marks."""
+        total_marks = self.exam.total_marks or 100
+        pass_marks = self.exam.pass_marks or 0
+        is_p, grd, _, pct = self.compute_pass_and_grade(self.score, total_marks, pass_marks)
+        changed = False
+        if self.percentage != pct:
+            self.percentage = pct
+            changed = True
+        if self.is_passed != is_p:
+            self.is_passed = is_p
+            changed = True
+        if self.grade != grd:
+            self.grade = grd
+            changed = True
+        if changed and save:
+            self.save(update_fields=['percentage', 'is_passed', 'grade'])
+        return changed
 
     def get_grade(self):
         if self.grade:

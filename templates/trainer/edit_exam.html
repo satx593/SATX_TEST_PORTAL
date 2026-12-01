@@ -54,6 +54,7 @@
                                 <label class="form-label small fw-semibold">Exam Type</label>
                                 <select name="exam_type" class="form-select">
                                     <option value="MCQ" {% if exam.exam_type == 'MCQ' %}selected{% endif %}>MCQ</option>
+                                    <option value="THEORY" {% if exam.exam_type == 'THEORY' %}selected{% endif %}>Theory</option>
                                     <option value="CODING" {% if exam.exam_type == 'CODING' %}selected{% endif %}>Coding</option>
                                     <option value="PRACTICAL" {% if exam.exam_type == 'PRACTICAL' %}selected{% endif %}>Practical</option>
                                 </select>

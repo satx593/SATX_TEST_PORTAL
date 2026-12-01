@@ -134,8 +134,10 @@
                             <td>
                                 {% if r.is_passed %}
                                     <span class="badge bg-success">Passed</span>
+                                    <span class="badge bg-primary ms-1">{{ r.get_grade }}</span>
                                 {% else %}
-                                    <span class="badge bg-danger">Needs Improvement</span>
+                                    <span class="badge bg-danger">Failed</span>
+                                    <span class="badge bg-secondary ms-1">F</span>
                                 {% endif %}
                             </td>
                         </tr>

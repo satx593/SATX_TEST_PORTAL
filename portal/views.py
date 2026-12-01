@@ -728,8 +728,9 @@ def _get_filtered_results(request):
         handled_courses = request.user.get_handled_courses()
         results = results.filter(
             Q(exam__course__in=handled_courses) |
+            Q(exam__courses__in=handled_courses) |
             Q(student__student_profile__course__in=handled_courses)
-        )
+        ).distinct()
 
     exam_id = request.GET.get('exam_id', '').strip()
     batch_id = request.GET.get('batch_id', '').strip()
@@ -742,21 +743,27 @@ def _get_filtered_results(request):
         results = results.filter(
             Q(exam__batch_id=int(batch_id)) | Q(student__student_profile__batch_id=int(batch_id))
         )
-    if status == 'PASS':
-        results = results.filter(is_passed=True)
-    elif status == 'FAIL':
-        results = results.filter(is_passed=False)
     if search:
         results = results.filter(
             Q(student__username__icontains=search) |
             Q(student__first_name__icontains=search) |
             Q(student__last_name__icontains=search) |
-            Q(student__student_profile__student_id__icontains=search) |
+            Q(student__student_profile__reg_no__icontains=search) |
             Q(exam__title__icontains=search)
         )
 
-    # Clean ordering: Highest percentage first, highest score, then earlier submission
-    results = results.order_by('-percentage', '-score', '-created_at')
+    # Synchronize every result strictly against its Exam's total_marks & pass_marks
+    for r in results:
+        r.sync_pass_and_grade(save=True)
+
+    # Re-apply status filter AFTER syncing is_passed so Pass/Fail filter is 100% accurate
+    if status == 'PASS':
+        results = results.filter(is_passed=True)
+    elif status == 'FAIL':
+        results = results.filter(is_passed=False)
+
+    # Dynamic ranking based on marks and percentage scored (highest score & percentage first)
+    results = results.order_by('-score', '-percentage', '-created_at')
     return results, exam_id, batch_id, status, search
 
 

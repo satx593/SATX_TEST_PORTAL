@@ -29,16 +29,44 @@
                             </ul>
                         </div>
                         <div class="col-md-5 text-center">
-                            <div class="border rounded p-3 bg-light">
-                                <h6 class="fw-bold text-primary mb-2"><i class="bi bi-camera-video me-1"></i>Webcam Check</h6>
-                                <video id="instructionWebcam" autoplay playsinline muted class="webcam-preview mb-2 shadow-sm" style="width: 100%; height: 160px;"></video>
-                                <div id="webcamStatus" class="small text-muted">Checking camera access...</div>
+                            <div class="border rounded p-3 bg-light shadow-xs">
+                                <h6 class="fw-bold text-primary mb-2">
+                                    <i class="bi bi-camera-video-fill me-1"></i>Camera &amp; Microphone Check
+                                </h6>
+                                <video id="instructionWebcam" autoplay playsinline muted class="webcam-preview mb-2 shadow-sm bg-dark rounded" style="width: 100%; height: 150px; object-fit: cover;"></video>
+
+                                <!-- Camera & Mic Permission Status -->
+                                <div class="d-flex flex-column gap-2 text-start mt-2">
+                                    <div class="p-2 bg-white border rounded small d-flex justify-content-between align-items-center">
+                                        <span><i class="bi bi-camera-video me-1 text-primary"></i>Video Camera:</span>
+                                        <span id="webcamStatus" class="fw-bold text-muted">Checking...</span>
+                                    </div>
+                                    <div class="p-2 bg-white border rounded small">
+                                        <div class="d-flex justify-content-between align-items-center mb-1">
+                                            <span><i class="bi bi-mic-fill me-1 text-danger"></i>Microphone:</span>
+                                            <span id="micStatus" class="fw-bold text-muted">Checking...</span>
+                                        </div>
+                                        <div class="progress" style="height: 8px;" title="Live Microphone Audio Test Level">
+                                            <div id="micLevelBar" class="progress-bar bg-success" role="progressbar" style="width: 0%; transition: width 0.08s ease;"></div>
+                                        </div>
+                                        <small class="text-muted d-block mt-1" style="font-size: 0.72rem;" id="micHint">Speak into your microphone to verify audio input.</small>
+                                    </div>
+                                </div>
+
+                                <button type="button" class="btn btn-sm btn-outline-primary w-100 mt-2" id="retryMediaBtn" onclick="testMediaPermissions()">
+                                    <i class="bi bi-arrow-clockwise me-1"></i>Re-Test Camera &amp; Microphone
+                                </button>
                             </div>
                         </div>
                     </div>
 
+                    <div id="permissionGateAlert" class="alert alert-warning py-2 small mb-3">
+                        <i class="bi bi-shield-lock-fill me-1 text-danger"></i>
+                        <strong>Mandatory Hardware Permission:</strong> Both <strong>Camera (Video)</strong> and <strong>Microphone (Audio)</strong> permissions must be allowed and verified before you can start this examination.
+                    </div>
+
                     <div class="form-check mb-3">
-                        <input class="form-check-input" type="checkbox" id="agreeFullscreenCheck" required checked>
+                        <input class="form-check-input" type="checkbox" id="agreeFullscreenCheck" required checked onchange="updateStartButtonState()">
                         <label class="form-check-label small fw-semibold" for="agreeFullscreenCheck">
                             I understand that Fullscreen Mode is mandatory and that exceeding 2 tab-switching warnings will result in immediate termination and expulsion from the examination.
                         </label>
@@ -48,8 +76,8 @@
                         <a href="{% url 'student_dashboard' %}" class="btn btn-outline-secondary">
                             <i class="bi bi-arrow-left me-1"></i>Back to Dashboard
                         </a>
-                        <button type="button" class="btn btn-pumo px-4 py-2 fs-6 shadow" id="startExamBtn" onclick="startFullscreenExam('{% url 'take_exam' exam_id=exam.id %}')">
-                            <i class="bi bi-fullscreen me-2"></i>Enter Fullscreen &amp; Start Exam
+                        <button type="button" class="btn btn-secondary px-4 py-2 fs-6 shadow" id="startExamBtn" disabled onclick="startFullscreenExam('{% url 'take_exam' exam_id=exam.id %}')">
+                            <i class="bi bi-lock-fill me-2"></i>Allow Camera &amp; Microphone to Start
                         </button>
                     </div>
                 </div>
@@ -61,29 +89,163 @@
 
 {% block extra_js %}
 <script>
-    // Webcam stream test
     const video = document.getElementById('instructionWebcam');
-    const statusText = document.getElementById('webcamStatus');
+    const webcamStatus = document.getElementById('webcamStatus');
+    const micStatus = document.getElementById('micStatus');
+    const micLevelBar = document.getElementById('micLevelBar');
+    const startExamBtn = document.getElementById('startExamBtn');
+    const agreeCheck = document.getElementById('agreeFullscreenCheck');
+    const gateAlert = document.getElementById('permissionGateAlert');
 
-    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        navigator.mediaDevices.getUserMedia({ video: true })
-            .then(function(stream) {
-                video.srcObject = stream;
-                statusText.innerHTML = '<span class="text-success fw-bold"><i class="bi bi-check2-circle me-1"></i>Webcam verified &amp; ready</span>';
-            })
-            .catch(function(err) {
-                statusText.innerHTML = '<span class="text-danger"><i class="bi bi-exclamation-circle me-1"></i>Camera permission required</span>';
-            });
-    } else {
-        statusText.innerHTML = '<span class="text-warning">Webcam not supported by browser</span>';
+    let isVideoVerified = false;
+    let isMicVerified = false;
+    let previewStream = null;
+    let micAudioCtx = null;
+    let micRafId = null;
+
+    function updateStartButtonState() {
+        const agreed = agreeCheck && agreeCheck.checked;
+        if (isVideoVerified && isMicVerified && agreed) {
+            startExamBtn.disabled = false;
+            startExamBtn.className = 'btn btn-pumo px-4 py-2 fs-6 shadow';
+            startExamBtn.innerHTML = '<i class="bi bi-fullscreen me-2"></i>Enter Fullscreen &amp; Start Exam';
+            if (gateAlert) {
+                gateAlert.className = 'alert alert-success py-2 small mb-3';
+                gateAlert.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i><strong>All Hardware Permissions Verified:</strong> Camera and Microphone are active. You may now start your examination.';
+            }
+        } else {
+            startExamBtn.disabled = true;
+            startExamBtn.className = 'btn btn-secondary px-4 py-2 fs-6 shadow';
+            if (!isVideoVerified || !isMicVerified) {
+                startExamBtn.innerHTML = '<i class="bi bi-lock-fill me-2"></i>Allow Camera &amp; Microphone to Start';
+            } else {
+                startExamBtn.innerHTML = '<i class="bi bi-lock-fill me-2"></i>Confirm Rules Checkbox to Start';
+            }
+        }
     }
 
+    function stopPreviewHardware() {
+        if (micRafId) {
+            cancelAnimationFrame(micRafId);
+            micRafId = null;
+        }
+        if (micAudioCtx) {
+            try { micAudioCtx.close(); } catch (e) {}
+            micAudioCtx = null;
+        }
+        if (previewStream) {
+            previewStream.getTracks().forEach(t => t.stop());
+            previewStream = null;
+        }
+    }
+
+    function startMicLevelMonitor(stream) {
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            micAudioCtx = new AudioCtx();
+            const source = micAudioCtx.createMediaStreamSource(stream);
+            const analyser = micAudioCtx.createAnalyser();
+            analyser.fftSize = 256;
+            source.connect(analyser);
+            const dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+            function drawMeter() {
+                if (!micAudioCtx) return;
+                analyser.getByteFrequencyData(dataArray);
+                let sum = 0;
+                for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+                const avg = sum / dataArray.length;
+                const pct = Math.min(100, Math.round((avg / 90) * 100));
+                if (micLevelBar) micLevelBar.style.width = Math.max(8, pct) + '%';
+                micRafId = requestAnimationFrame(drawMeter);
+            }
+            drawMeter();
+        } catch (e) {
+            console.log('Mic meter monitor unavailable:', e);
+        }
+    }
+
+    function testMediaPermissions() {
+        stopPreviewHardware();
+        isVideoVerified = false;
+        isMicVerified = false;
+        webcamStatus.innerHTML = '<span class="text-muted">Checking...</span>';
+        micStatus.innerHTML = '<span class="text-muted">Checking...</span>';
+        updateStartButtonState();
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            webcamStatus.innerHTML = '<span class="text-danger">Not Supported</span>';
+            micStatus.innerHTML = '<span class="text-danger">Not Supported</span>';
+            return;
+        }
+
+        navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+            .then(function(stream) {
+                previewStream = stream;
+                const vTracks = stream.getVideoTracks();
+                const aTracks = stream.getAudioTracks();
+
+                if (vTracks.length > 0 && vTracks[0].readyState === 'live') {
+                    video.srcObject = stream;
+                    isVideoVerified = true;
+                    webcamStatus.innerHTML = '<span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>Allowed &amp; Active</span>';
+                } else {
+                    webcamStatus.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>No Camera Found</span>';
+                }
+
+                if (aTracks.length > 0 && aTracks[0].readyState === 'live') {
+                    isMicVerified = true;
+                    micStatus.innerHTML = '<span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>Allowed &amp; Active</span>';
+                    startMicLevelMonitor(stream);
+                } else {
+                    micStatus.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>No Microphone Found</span>';
+                }
+
+                updateStartButtonState();
+            })
+            .catch(function(err) {
+                console.warn('Media permission error:', err);
+                // Probe video vs audio individually to show specific guidance
+                navigator.mediaDevices.getUserMedia({ video: true })
+                    .then(vs => {
+                        vs.getTracks().forEach(t => t.stop());
+                        webcamStatus.innerHTML = '<span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>Allowed</span>';
+                    })
+                    .catch(() => {
+                        webcamStatus.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>Permission Denied</span>';
+                    });
+
+                navigator.mediaDevices.getUserMedia({ audio: true })
+                    .then(as => {
+                        as.getTracks().forEach(t => t.stop());
+                        micStatus.innerHTML = '<span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>Allowed</span>';
+                    })
+                    .catch(() => {
+                        micStatus.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>Permission Denied</span>';
+                    });
+
+                isVideoVerified = false;
+                isMicVerified = false;
+                updateStartButtonState();
+            });
+    }
+
+    document.addEventListener('DOMContentLoaded', testMediaPermissions);
+
     function startFullscreenExam(targetUrl) {
-        const checkbox = document.getElementById('agreeFullscreenCheck');
-        if (!checkbox.checked) {
+        if (!isVideoVerified || !isMicVerified) {
+            alert('You must allow both Camera (Video) and Microphone permissions before starting the exam.');
+            testMediaPermissions();
+            return;
+        }
+        if (!agreeCheck.checked) {
             alert('Please confirm that you agree to the examination fullscreen and tab-switch integrity policy.');
             return;
         }
+
+        // Release preview tracks cleanly before entering exam room
+        stopPreviewHardware();
 
         const docElm = document.documentElement;
         if (docElm.requestFullscreen) {

@@ -147,7 +147,7 @@
                     </div>
                     <h5 class="fw-bold text-dark mb-1">{{ top.student.get_full_name|default:top.student.username }}</h5>
                     <div class="text-muted small mb-2">
-                        ID: <strong>{{ top.student.student_profile.student_id|default:top.student.username }}</strong> &bull; 
+                        ID: <strong>{{ top.student.student_profile.reg_no|default:top.student.username }}</strong> &bull; 
                         Batch: <strong>{{ top.student.student_profile.batch.name|default:'General' }}</strong>
                     </div>
                     <div class="d-flex align-items-center justify-content-between mt-auto pt-2 border-top">
@@ -202,7 +202,7 @@
                                 </div>
                                 <div>
                                     <div class="fw-bold text-dark">{{ r.student.get_full_name|default:r.student.username }}</div>
-                                    <small class="text-muted">{{ r.student.student_profile.student_id|default:r.student.username }} &bull; {{ r.student.email|default:'No email' }}</small>
+                                    <small class="text-muted">{{ r.student.student_profile.reg_no|default:r.student.username }} &bull; {{ r.student.email|default:'No email' }}</small>
                                 </div>
                             </div>
                         </td>
@@ -210,7 +210,11 @@
                         <!-- Batch & Course -->
                         <td>
                             <div class="fw-semibold text-dark">{{ r.exam.course.name|default:'General' }}</div>
-                            <small class="text-muted">{{ r.student.student_profile.batch.name|default:r.exam.batch.name|default:'All Batches' }}</small>
+                            <small class="text-muted">
+                                {% if r.student.student_profile.batch %}{{ r.student.student_profile.batch.name }}
+                                {% elif r.exam.batch %}{{ r.exam.batch.name }}
+                                {% else %}All Batches{% endif %}
+                            </small>
                         </td>
 
                         <!-- Exam -->
