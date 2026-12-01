@@ -25,7 +25,7 @@ ALLOWED_HOSTS = [
     h.strip()
     for h in os.getenv(
         'ALLOWED_HOSTS',
-        'satx-test-portal.vercel.app'
+        'satx-test-portal.vercel.app,.vercel.app,localhost,127.0.0.1',
     ).split(',')
     if h.strip()
 ] + ['testserver']
@@ -46,7 +46,7 @@ CSRF_TRUSTED_ORIGINS = [
     origin.strip()
     for origin in os.getenv(
         'CSRF_TRUSTED_ORIGINS',
-        'https://satx-test-portal.vercel.app'
+        'https://satx-test-portal.vercel.app,https://*.vercel.app',
     ).split(',')
     if origin.strip()
 ]
