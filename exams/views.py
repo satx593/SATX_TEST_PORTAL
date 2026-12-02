@@ -1243,6 +1243,7 @@ def take_exam(request, exam_id):
         'exam': exam,
         'session': session,
         'remaining_seconds': remaining_seconds,
+        'questions_data': questions_data,
         'questions_json': json.dumps(questions_data),
         'questions_count': len(questions_data),
         'initial_tab_switches': session.tab_switch_count

@@ -259,9 +259,10 @@
 {% endblock %}
 
 {% block extra_js %}
+{{ questions_data|json_script:"questions-data" }}
 <script>
-    // Examination Data
-    const questions = {{ questions_json|safe }};
+    // Examination Data (safely parsed via json_script so HTML tags or </script> never break JS)
+    const questions = JSON.parse(document.getElementById('questions-data').textContent);
     const sessionId = {{ session.id }};
     let remainingSeconds = {{ remaining_seconds }};
     let currentIndex = 0;
@@ -499,8 +500,8 @@
                 <span class="ms-auto badge bg-secondary" id="codeStatus_${q.id}">Ready</span>
             </div>
 
-            ${q.input_format ? `<div class="alert alert-light border py-1 px-2 small mb-2"><strong>Input Format:</strong> ${q.input_format}</div>` : ''}
-            ${q.output_format ? `<div class="alert alert-light border py-1 px-2 small mb-2"><strong>Output Format:</strong> ${q.output_format}</div>` : ''}
+            ${q.input_format ? `<div class="alert alert-light border py-1 px-2 small mb-2"><strong>Input Format:</strong> ${escHtml(q.input_format)}</div>` : ''}
+            ${q.output_format ? `<div class="alert alert-light border py-1 px-2 small mb-2"><strong>Output Format:</strong> ${escHtml(q.output_format)}</div>` : ''}
 
             <div class="border rounded overflow-hidden mb-2 shadow-sm">
                 <div class="bg-dark px-3 py-1 d-flex justify-content-between align-items-center">
@@ -513,14 +514,14 @@
                     rows="14" style="font-size:0.88rem; background:#1e1e1e; color:#d4d4d4; resize:vertical; tab-size:4;"
                     placeholder="# Write your solution here..."
                     onkeydown="handleCodeTab(event)"
-                    oninput="saveCode(${q.id})">${(window.savedCode && window.savedCode[q.id]) || getDefaultBoilerplate(document.querySelector('input[name=lang_${q.id}]:checked')?.value || 'python')}</textarea>
+                    oninput="saveCode(${q.id})">${escHtml((window.savedCode && window.savedCode[q.id]) || getDefaultBoilerplate(document.querySelector('input[name=lang_${q.id}]:checked')?.value || 'python'))}</textarea>
             </div>
 
             <div class="row g-2 mb-2">
                 <div class="col-md-6">
                     <label class="form-label small fw-semibold text-muted">Custom Input (stdin)</label>
                     <textarea id="customInput_${q.id}" class="form-control font-monospace" rows="2"
-                        style="font-size:0.85rem;" placeholder="Enter input here...">${q.sample_input}</textarea>
+                        style="font-size:0.85rem;" placeholder="Enter input here...">${escHtml(q.sample_input)}</textarea>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label small fw-semibold text-muted">Output</label>
@@ -546,13 +547,13 @@
                 <div class="col-md-4">
                     <div class="border rounded p-2 bg-light small">
                         <strong class="d-block text-muted mb-1">Sample Input</strong>
-                        <code class="text-dark" style="white-space:pre-wrap;">${q.sample_input}</code>
+                        <code class="text-dark" style="white-space:pre-wrap;">${escHtml(q.sample_input)}</code>
                     </div>
                 </div>
                 <div class="col-md-4">
                     <div class="border rounded p-2 bg-light small">
                         <strong class="d-block text-muted mb-1">Expected Output</strong>
-                        <code class="text-success" style="white-space:pre-wrap;">${q.sample_output}</code>
+                        <code class="text-success" style="white-space:pre-wrap;">${escHtml(q.sample_output)}</code>
                     </div>
                 </div>
                 <div class="col-md-4" id="sampleResult_${q.id}">
@@ -622,9 +623,9 @@
 
                 optDiv.innerHTML = `
                     <div class="form-check w-100">
-                        <input class="form-check-input" type="radio" name="option_${q.id}" id="opt_${q.id}_${opt.letter}" value="${opt.letter}" ${isSelected ? 'checked' : ''}>
-                        <label class="form-check-label w-100 ms-2 fw-semibold" for="opt_${q.id}_${opt.letter}" style="cursor: pointer;">
-                            <span class="badge bg-secondary me-2">${opt.letter}</span> ${opt.text}
+                        <input class="form-check-input" type="radio" name="option_${q.id}" id="opt_${q.id}_${escHtml(opt.letter)}" value="${escHtml(opt.letter)}" ${isSelected ? 'checked' : ''}>
+                        <label class="form-check-label w-100 ms-2 fw-semibold" for="opt_${q.id}_${escHtml(opt.letter)}" style="cursor: pointer;">
+                            <span class="badge bg-secondary me-2">${escHtml(opt.letter)}</span> <span class="opt-text-display">${escHtml(opt.text)}</span>
                         </label>
                     </div>
                 `;
@@ -758,7 +759,12 @@
     }
 
     function escHtml(str) {
-        return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
 
