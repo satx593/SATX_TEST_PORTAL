@@ -235,6 +235,8 @@
             </div>
         </div>
     </div>
+</div>
+
 <!-- Floating AI Camera Focus Alert Banner -->
 <div id="cameraFocusBanner" class="position-fixed shadow-lg text-center" style="display:none; top: 18px; left: 50%; transform: translateX(-50%); z-index: 99999; background: linear-gradient(135deg, #b91c1c, #dc2626); color: #ffffff; border-radius: 12px; padding: 12px 28px; border: 2px solid #f87171; box-shadow: 0 10px 25px rgba(220,38,38,0.5); min-width: 380px;">
     <div class="d-flex align-items-center justify-content-center gap-3">
@@ -261,7 +263,7 @@
 {% block extra_js %}
 {{ questions_data|json_script:"questions-data" }}
 <script>
-    // Examination Data (safely parsed via json_script so HTML tags or </script> never break JS)
+    // Examination Data safely parsed via json_script
     const questions = JSON.parse(document.getElementById('questions-data').textContent);
     const sessionId = {{ session.id }};
     let remainingSeconds = {{ remaining_seconds }};
