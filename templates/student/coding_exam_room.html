@@ -828,41 +828,45 @@ if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
         .then(stream => {
             cam.srcObject = stream;
             const cvs = document.createElement('canvas');
-            cvs.width = 64; cvs.height = 48;
-            const ctx = cvs.getContext('2d');
-            let prevData = null;
+            cvs.width = 80; cvs.height = 60;
+            const ctx = cvs.getContext('2d', { willReadFrequently: true });
+            let absentStreak = 0;
 
             setInterval(() => {
-                if (isSubmitted || cam.readyState < 2) return;
-                ctx.drawImage(cam, 0, 0, 64, 48);
-                const data = ctx.getImageData(0, 0, 64, 48).data;
-                let bright = 0, skin = 0, diff = 0;
-                const total = 64 * 48;
+                if (isSubmitted || cam.readyState < 2 || cam.videoWidth === 0) return;
+                ctx.drawImage(cam, 0, 0, 80, 60);
+                const data = ctx.getImageData(0, 0, 80, 60).data;
+                let bright = 0, skin = 0, centerTotal = 0;
+                const total = 80 * 60;
 
-                for (let i = 0; i < data.length; i += 4) {
-                    const r = data[i], g = data[i+1], b = data[i+2];
-                    bright += (r + g + b) / 3;
-                    if (r > 60 && g > 40 && b > 20 && r > g && r > b && (r - g) > 15) skin++;
-                    if (prevData) {
-                        const d = Math.abs(r - prevData[i]) + Math.abs(g - prevData[i+1]) + Math.abs(b - prevData[i+2]);
-                        if (d > 80) diff++;
+                for (let y = 0; y < 60; y++) {
+                    for (let x = 0; x < 80; x++) {
+                        const i = (y * 80 + x) * 4;
+                        const r = data[i], g = data[i+1], b = data[i+2];
+                        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                        bright += lum;
+                        if (x >= 12 && x <= 68 && y >= 3 && y <= 54) {
+                            centerTotal++;
+                            const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+                            const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+                            if (lum > 28 && cb >= 70 && cb <= 135 && cr >= 125 && cr <= 185) skin++;
+                        }
                     }
                 }
 
                 const avgBright = bright / total;
-                const skinRatio = skin / total;
-                prevData = data;
+                const skinRatio = centerTotal > 0 ? (skin / centerTotal) : 0;
 
-                if (avgBright < 12) {
-                    showCamWarning('FACE_ABSENT', 'Please focus on camera! Camera is covered or dark.');
-                } else if (skinRatio < 0.02) {
-                    showCamWarning('FACE_ABSENT', 'Please focus on camera! No face detected in front of screen.');
-                } else if (diff > (total * 0.55)) {
-                    showCamWarning('MULTIPLE_FACES', 'Please focus on camera! Excessive movement or multiple people detected.');
+                if (avgBright < 8 || skinRatio < 0.005) {
+                    absentStreak++;
+                    if (absentStreak >= 3) {
+                        showCamWarning('FACE_ABSENT', 'Please stay in front of your camera.');
+                    }
                 } else {
+                    absentStreak = 0;
                     hideCamWarning();
                 }
-            }, 2200);
+            }, 2500);
         })
         .catch(() => {
             showCamWarning('WEBCAM_DISCONNECTED', 'Camera access denied or blocked! Please enable webcam.');

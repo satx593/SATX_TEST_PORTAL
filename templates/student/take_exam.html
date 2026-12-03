@@ -42,9 +42,33 @@
     <div class="row g-3">
         <!-- Left Column: Question Area -->
         <div class="col-lg-9">
+            {% if has_both_sections %}
+            <!-- Section A & Section B Switcher Bar -->
+            <div class="card card-pumo mb-3 border-light shadow-sm">
+                <div class="card-body p-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-primary btn-sm px-3 fw-semibold" id="btnSectionA" onclick="jumpToSection('A')">
+                            <i class="bi bi-list-check me-1"></i>Section A: Objective / Theory
+                            <span class="badge bg-white text-primary ms-1" id="secAProgress">0 / {{ section_a_count }}</span>
+                        </button>
+                        <button type="button" class="btn btn-outline-primary btn-sm px-3 fw-semibold" id="btnSectionB" onclick="jumpToSection('B')">
+                            <i class="bi bi-code-slash me-1"></i>Section B: Coding Programs
+                            <span class="badge bg-primary text-white ms-1" id="secBProgress">0 / {{ section_b_count }}</span>
+                        </button>
+                    </div>
+                    <small class="text-muted px-2">Complete both sections question-wise before final submission.</small>
+                </div>
+            </div>
+            {% endif %}
+
             <div class="card card-pumo h-100 shadow-sm" style="min-height: 520px;">
                 <div class="card-header card-header-pumo d-flex justify-content-between align-items-center">
-                    <span class="fw-bold text-primary fs-6" id="questionNumberHeader">Question 1</span>
+                    <div class="d-flex align-items-center gap-2">
+                        {% if has_both_sections %}
+                        <span class="badge bg-primary text-white" id="sectionIndicatorBadge">Section A</span>
+                        {% endif %}
+                        <span class="fw-bold text-primary fs-6" id="questionNumberHeader">Question 1</span>
+                    </div>
                     <div>
                         <span class="badge bg-light text-primary border me-2" id="questionMarksBadge">1 Mark</span>
                         <button type="button" class="btn btn-sm btn-outline-warning" id="markReviewBtn" onclick="toggleReview()">
@@ -216,17 +240,32 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <p>Are you sure you want to finalize and submit your examination?</p>
-                <div class="card bg-light p-3 border-0 small">
+                <p>Review your question-wise progress across all sections before finalizing:</p>
+                <div class="card bg-light p-3 border-0 small mb-3">
                     <div class="d-flex justify-content-between mb-1">
                         <span>Total Questions:</span> <strong id="modalTotalQ">-</strong>
                     </div>
+                    {% if has_both_sections %}
+                    <div class="d-flex justify-content-between mb-1 text-primary">
+                        <span>Section A (Objective / Theory):</span> <strong id="modalSecAProgress">-</strong>
+                    </div>
+                    <div class="d-flex justify-content-between mb-1 text-primary">
+                        <span>Section B (Coding Programs):</span> <strong id="modalSecBProgress">-</strong>
+                    </div>
+                    {% endif %}
                     <div class="d-flex justify-content-between mb-1 text-success">
-                        <span>Answered:</span> <strong id="modalAnsweredQ">-</strong>
+                        <span>Total Answered:</span> <strong id="modalAnsweredQ">-</strong>
+                    </div>
+                    <div class="d-flex justify-content-between mb-1 text-danger">
+                        <span>Unanswered:</span> <strong id="modalUnansweredQ">-</strong>
                     </div>
                     <div class="d-flex justify-content-between text-warning">
                         <span>Marked for Review:</span> <strong id="modalReviewQ">-</strong>
                     </div>
+                </div>
+                <div id="modalIncompleteWarning" class="alert alert-warning py-2 small mb-0" style="display: none;">
+                    <i class="bi bi-exclamation-triangle-fill me-1 text-danger"></i>
+                    <strong>Attention:</strong> You still have <span id="modalIncompleteCount">0</span> unanswered question(s). Click <strong>Continue Exam</strong> to finish them, or confirm below if you wish to submit anyway.
                 </div>
             </div>
             <div class="modal-footer">
@@ -279,13 +318,34 @@
     const tabWarningModal = new bootstrap.Modal(document.getElementById('tabWarningModal'));
     const expelledModal = new bootstrap.Modal(document.getElementById('expelledModal'));
 
-    // Initialize saved answers
+    // Initialize saved answers across all types (MCQ, Theory, Coding)
     const theoryAnswers = {};
+    window.savedCode = {};
+    const hasBothSections = {{ has_both_sections|yesno:"true,false" }};
+
     questions.forEach((q, idx) => {
         studentAnswers[q.id] = q.saved_answer || '';
         theoryAnswers[q.id] = q.saved_theory_answer || '';
+        window.savedCode[q.id] = q.saved_code || '';
         reviewStatus[q.id] = false;
     });
+
+    function isQuestionAnswered(q) {
+        if (q.type === 'THEORY') {
+            return !!(theoryAnswers[q.id] && theoryAnswers[q.id].trim());
+        }
+        if (q.type === 'CODING') {
+            return !!((window.savedCode && window.savedCode[q.id] && window.savedCode[q.id].trim()));
+        }
+        return !!studentAnswers[q.id];
+    }
+
+    function jumpToSection(secLabel) {
+        const firstIdx = questions.findIndex(q => (q.section || 'A') === secLabel);
+        if (firstIdx !== -1) {
+            renderQuestion(firstIdx);
+        }
+    }
 
     // 1. Clean Dual-Tone Proctoring Warning Chime (Web Audio API - Mac & Windows)
     function playWarningBeep() {
@@ -493,13 +553,34 @@
 
     // 6. Render Question
     function renderQuestion(index) {
+        // Flush any pending unsaved code editor changes before switching questions
+        if (questions[currentIndex] && questions[currentIndex].type === 'CODING') {
+            const curQId = questions[currentIndex].id;
+            const curEd = document.getElementById(`codeEditor_${curQId}`);
+            if (curEd && curEd.value !== (window.savedCode[curQId] || '')) {
+                window.savedCode[curQId] = curEd.value;
+                autoSave(curQId, '');
+            }
+        }
         if (typeof isVoiceRecordingActive !== 'undefined' && isVoiceRecordingActive) {
             stopVoiceRecording();
         }
         currentIndex = index;
         const q = questions[index];
+        const secLabel = q.section || 'A';
 
-        document.getElementById('questionNumberHeader').innerText = `Question ${index + 1} of ${questions.length}`;
+        if (hasBothSections) {
+            const secQuestions = questions.filter(item => (item.section || 'A') === secLabel);
+            const secPos = secQuestions.findIndex(item => item.id === q.id) + 1;
+            const secBadge = document.getElementById('sectionIndicatorBadge');
+            if (secBadge) {
+                secBadge.innerText = secLabel === 'B' ? 'Section B: Coding' : 'Section A: Objective / Theory';
+                secBadge.className = secLabel === 'B' ? 'badge bg-dark text-white' : 'badge bg-primary text-white';
+            }
+            document.getElementById('questionNumberHeader').innerText = `Question ${secPos} of ${secQuestions.length} (Overall #${index + 1})`;
+        } else {
+            document.getElementById('questionNumberHeader').innerText = `Question ${index + 1} of ${questions.length}`;
+        }
         document.getElementById('questionMarksBadge').innerText = `${q.marks} Marks`;
         document.getElementById('questionTextDisplay').innerText = q.text;
 
@@ -665,21 +746,30 @@
 
         // Prev/Next buttons
         document.getElementById('prevBtn').disabled = (index === 0);
-        document.getElementById('nextBtn').innerText = (index === questions.length - 1) ? 'Review / Finish' : 'Next';
+        document.getElementById('nextBtn').innerText = (index === questions.length - 1) ? 'Review / Finish Exam' : (q.type === 'CODING' ? 'Save & Next Question' : 'Next');
 
         renderPalette();
     }
 
     // ── Coding IDE helpers ──────────────────────────────────────────────
-    window.savedCode = {};
+    let codeSaveTimer = null;
 
-    function saveCode(qId) {
+    function saveCode(qId, immediate = false) {
         if (!window.savedCode) window.savedCode = {};
         const editor = document.getElementById(`codeEditor_${qId}`);
         if (editor) {
             window.savedCode[qId] = editor.value;
             studentAnswers[qId] = editor.value;
-            autoSave(qId, '');
+            clearTimeout(codeSaveTimer);
+            if (immediate) {
+                autoSave(qId, '');
+                renderPalette();
+            } else {
+                codeSaveTimer = setTimeout(() => {
+                    autoSave(qId, '');
+                    renderPalette();
+                }, 400);
+            }
         }
     }
 
@@ -986,6 +1076,7 @@
         const qId = questions[currentIndex].id;
         studentAnswers[qId] = '';
         theoryAnswers[qId] = '';
+        if (window.savedCode) window.savedCode[qId] = '';
         renderQuestion(currentIndex);
         autoSave(qId, '');
     }
@@ -1001,11 +1092,13 @@
         const indicator = document.getElementById('autoSaveIndicator');
         indicator.innerHTML = '<i class="bi bi-arrow-repeat spin text-primary me-1"></i>Saving...';
 
-        const currentCode = (window.savedCode && window.savedCode[qId]) || 
-                            document.getElementById(`codeEditor_${qId}`)?.value || '';
+        const currentCode = (window.savedCode && window.savedCode[qId] !== undefined)
+            ? window.savedCode[qId]
+            : (document.getElementById(`codeEditor_${qId}`)?.value || '');
 
         fetch("{% url 'save_answer_api' %}", {
             method: 'POST',
+            keepalive: true,
             headers: {
                 'Content-Type': 'application/json',
             },
@@ -1027,35 +1120,95 @@
         });
     }
 
-    // 8. Palette Rendering
+    // 8. Palette Rendering (with Section A & Section B separation)
+    function updateSectionHeaders() {
+        if (!hasBothSections) return;
+        const secAQs = questions.filter(q => (q.section || 'A') === 'A');
+        const secBQs = questions.filter(q => (q.section || 'A') === 'B');
+        const secAAns = secAQs.filter(isQuestionAnswered).length;
+        const secBAns = secBQs.filter(isQuestionAnswered).length;
+
+        const progA = document.getElementById('secAProgress');
+        const progB = document.getElementById('secBProgress');
+        if (progA) progA.innerText = `${secAAns} / ${secAQs.length}`;
+        if (progB) progB.innerText = `${secBAns} / ${secBQs.length}`;
+
+        const curSec = questions[currentIndex] ? (questions[currentIndex].section || 'A') : 'A';
+        const btnA = document.getElementById('btnSectionA');
+        const btnB = document.getElementById('btnSectionB');
+        if (btnA && btnB) {
+            if (curSec === 'A') {
+                btnA.className = 'btn btn-primary btn-sm px-3 fw-semibold shadow-xs';
+                btnB.className = 'btn btn-outline-primary btn-sm px-3 fw-semibold';
+            } else {
+                btnA.className = 'btn btn-outline-primary btn-sm px-3 fw-semibold';
+                btnB.className = 'btn btn-dark btn-sm px-3 fw-semibold shadow-xs';
+            }
+        }
+    }
+
+    function createPaletteButton(q, globalIdx, displayLabel) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.innerText = displayLabel;
+
+        let statusClass = 'palette-unanswered';
+        if (reviewStatus[q.id]) {
+            statusClass = 'palette-review';
+        } else if (isQuestionAnswered(q)) {
+            statusClass = 'palette-answered';
+        }
+        if (globalIdx === currentIndex) {
+            statusClass += ' palette-current';
+        }
+        btn.className = `palette-btn ${statusClass}`;
+        btn.onclick = () => renderQuestion(globalIdx);
+        return btn;
+    }
+
     function renderPalette() {
         const palette = document.getElementById('questionPalette');
         palette.innerHTML = '';
 
-        questions.forEach((q, idx) => {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.innerText = idx + 1;
+        if (hasBothSections) {
+            const secAList = [];
+            const secBList = [];
+            questions.forEach((q, idx) => {
+                if ((q.section || 'A') === 'B') secBList.push({ q, idx });
+                else secAList.push({ q, idx });
+            });
 
-            let statusClass = 'palette-unanswered';
-            const hasAnswer = (q.type === 'THEORY')
-                ? !!(theoryAnswers[q.id] && theoryAnswers[q.id].trim())
-                : (q.type === 'CODING' ? !!((window.savedCode && window.savedCode[q.id]) || studentAnswers[q.id]) : !!studentAnswers[q.id]);
-
-            if (reviewStatus[q.id]) {
-                statusClass = 'palette-review';
-            } else if (hasAnswer) {
-                statusClass = 'palette-answered';
+            if (secAList.length) {
+                const hdrA = document.createElement('div');
+                hdrA.className = 'w-100 fw-bold small text-primary mb-2 border-bottom pb-1';
+                hdrA.innerHTML = '<i class="bi bi-list-check me-1"></i>Section A: Objective / Theory';
+                palette.appendChild(hdrA);
+                const gridA = document.createElement('div');
+                gridA.className = 'd-flex flex-wrap mb-3 w-100';
+                secAList.forEach((item, localIdx) => {
+                    gridA.appendChild(createPaletteButton(item.q, item.idx, localIdx + 1));
+                });
+                palette.appendChild(gridA);
             }
 
-            if (idx === currentIndex) {
-                statusClass += ' palette-current';
+            if (secBList.length) {
+                const hdrB = document.createElement('div');
+                hdrB.className = 'w-100 fw-bold small text-dark mb-2 border-bottom pb-1';
+                hdrB.innerHTML = '<i class="bi bi-code-slash me-1"></i>Section B: Coding Programs';
+                palette.appendChild(hdrB);
+                const gridB = document.createElement('div');
+                gridB.className = 'd-flex flex-wrap mb-2 w-100';
+                secBList.forEach((item, localIdx) => {
+                    gridB.appendChild(createPaletteButton(item.q, item.idx, 'C' + (localIdx + 1)));
+                });
+                palette.appendChild(gridB);
             }
-
-            btn.className = `palette-btn ${statusClass}`;
-            btn.onclick = () => renderQuestion(idx);
-            palette.appendChild(btn);
-        });
+        } else {
+            questions.forEach((q, idx) => {
+                palette.appendChild(createPaletteButton(q, idx, idx + 1));
+            });
+        }
+        updateSectionHeaders();
     }
 
     function prevQuestion() {
@@ -1071,22 +1224,52 @@
     }
 
     function confirmSubmit() {
+        // Flush any active code/voice edits before checking question-wise completion
+        if (questions[currentIndex] && questions[currentIndex].type === 'CODING') {
+            saveCode(questions[currentIndex].id, true);
+        }
         if (isVoiceRecordingActive) {
             stopVoiceRecording();
         }
         let answeredCount = 0;
         let reviewCount = 0;
+        let secATotal = 0, secAAns = 0;
+        let secBTotal = 0, secBAns = 0;
+
         questions.forEach(q => {
-            const hasAns = (q.type === 'THEORY')
-                ? !!(theoryAnswers[q.id] && theoryAnswers[q.id].trim())
-                : (q.type === 'CODING' ? !!((window.savedCode && window.savedCode[q.id]) || studentAnswers[q.id]) : !!studentAnswers[q.id]);
-            if (hasAns) answeredCount++;
+            const ans = isQuestionAnswered(q);
+            if (ans) answeredCount++;
             if (reviewStatus[q.id]) reviewCount++;
+            if ((q.section || 'A') === 'B') {
+                secBTotal++;
+                if (ans) secBAns++;
+            } else {
+                secATotal++;
+                if (ans) secAAns++;
+            }
         });
 
+        const unansweredCount = questions.length - answeredCount;
         document.getElementById('modalTotalQ').innerText = questions.length;
         document.getElementById('modalAnsweredQ').innerText = answeredCount;
+        document.getElementById('modalUnansweredQ').innerText = unansweredCount;
         document.getElementById('modalReviewQ').innerText = reviewCount;
+
+        const secAEl = document.getElementById('modalSecAProgress');
+        const secBEl = document.getElementById('modalSecBProgress');
+        if (secAEl) secAEl.innerText = `${secAAns} / ${secATotal} answered`;
+        if (secBEl) secBEl.innerText = `${secBAns} / ${secBTotal} answered`;
+
+        const warnBox = document.getElementById('modalIncompleteWarning');
+        const warnCount = document.getElementById('modalIncompleteCount');
+        if (warnBox && warnCount) {
+            if (unansweredCount > 0) {
+                warnCount.innerText = unansweredCount;
+                warnBox.style.display = 'block';
+            } else {
+                warnBox.style.display = 'none';
+            }
+        }
 
         const modal = new bootstrap.Modal(document.getElementById('submitConfirmModal'));
         modal.show();

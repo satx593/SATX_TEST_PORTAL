@@ -1176,10 +1176,11 @@ def take_exam(request, exam_id):
     saved_codes   = {a.question_id: a.submitted_code for a in session.answers.all()}
     saved_theories = {a.question_id: a.theory_answer for a in session.answers.all()}
 
-    # ── CODING EXAM: single-question LeetCode-style room ──────────────────
+    # ── CODING EXAM: single-question LeetCode-style room ONLY if entire exam is a single coding problem ──
     coding_qs = [eq for eq in exam_questions if eq.question.question_type == 'CODING']
-    if coding_qs:
-        # For coding exams, show one question at a time (or the first coding Q)
+    non_coding_qs = [eq for eq in exam_questions if eq.question.question_type != 'CODING']
+    if coding_qs and len(non_coding_qs) == 0 and len(coding_qs) == 1:
+        # Single-question pure coding exam uses coding_exam_room.html
         eq = coding_qs[0]
         q  = eq.question
 
@@ -1212,32 +1213,46 @@ def take_exam(request, exam_id):
             'saved_code':         saved_codes.get(q.id, ''),
         })
 
-    # ── MCQ / THEORY / PRACTICAL EXAM: standard exam room ──────────────────
-    questions_data = []
+    # ── STANDARD / MIXED / MULTI-QUESTION EXAM ROOM (Section A & Section B) ──
+    section_a_data = []
+    section_b_data = []
+    has_both_sections = bool(non_coding_qs and coding_qs)
+
     for eq in exam_questions:
         q = eq.question
         options = list(q.options.all().order_by('option_letter'))
-        questions_data.append({
+        is_coding = (q.question_type == 'CODING')
+        sec_label = 'B' if (has_both_sections and is_coding) else 'A'
+        item = {
             'id': q.id,
             'text': q.question_text,
             'type': q.question_type,
+            'section': sec_label,
             'marks': eq.marks,
             'options': [{'letter': opt.option_letter, 'text': opt.option_text} for opt in options],
             'saved_answer': saved_answers.get(q.id, ''),
             'saved_theory_answer': saved_theories.get(q.id, ''),
+            'saved_code': saved_codes.get(q.id, ''),
             'input_format': q.input_format or '',
             'output_format': q.output_format or '',
             'sample_input': q.sample_input or '',
             'sample_output': q.sample_output or '',
             'hidden_input': q.hidden_input or '',
             'hidden_output': q.hidden_output or '',
-        })
+        }
+        if sec_label == 'B':
+            section_b_data.append(item)
+        else:
+            section_a_data.append(item)
 
-    # Automatic Question Shuffling per student session:
-    # Deterministic shuffle seeded by session.id so each student receives an automated,
-    # distinct question order while preserving their own sequence upon refresh.
+    # Automatic Question Shuffling per student session cleanly WITHIN each section
+    # so Section A (MCQs/Theory) and Section B (Coding) stay separated!
     if exam.shuffle_questions:
-        random.Random(session.id).shuffle(questions_data)
+        rng = random.Random(session.id)
+        rng.shuffle(section_a_data)
+        rng.shuffle(section_b_data)
+
+    questions_data = section_a_data + section_b_data
 
     return render(request, 'student/take_exam.html', {
         'exam': exam,
@@ -1246,6 +1261,9 @@ def take_exam(request, exam_id):
         'questions_data': questions_data,
         'questions_json': json.dumps(questions_data),
         'questions_count': len(questions_data),
+        'has_both_sections': has_both_sections,
+        'section_a_count': len(section_a_data),
+        'section_b_count': len(section_b_data),
         'initial_tab_switches': session.tab_switch_count
     })
 
@@ -1273,11 +1291,9 @@ def save_answer_api(request):
             if 'theory_answer' in data:
                 answer.theory_answer = theory_answer
             answer.is_marked_for_review = is_review
-            # Save code for coding questions
-            submitted_code = data.get('submitted_code', '')
-            if submitted_code:
-                answer.submitted_code = submitted_code
-            answer.save()
+            # Save code for coding questions (allow explicit updates including clearing)
+            if 'submitted_code' in data:
+                answer.submitted_code = data.get('submitted_code', '')
             answer.save()
 
         return JsonResponse({'status': 'success', 'message': 'Answer auto-saved.'})
