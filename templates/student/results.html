@@ -105,40 +105,27 @@
                             </div>
                         </div>
 
-                        {% with retake_req=retake_requests %}
-                        {% if r.exam.id in retake_req %}
-                            {% with rr=retake_req|dictsort:"id" %}
-                            {% endwith %}
-                            {% for exam_id, rr in retake_req.items %}
-                                {% if exam_id == r.exam.id %}
-                                    {% if rr.status == 'PENDING' %}
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="badge bg-warning text-dark"><i class="bi bi-hourglass-split me-1"></i>Retake Request Pending</span>
-                                        <small class="text-muted">Submitted {{ rr.created_at|date:"M d, Y" }}</small>
-                                    </div>
-                                    {% elif rr.status == 'APPROVED' %}
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="badge bg-success"><i class="bi bi-check-circle-fill me-1"></i>Retake Approved</span>
-                                        <small class="text-muted">You can now retake this exam from your dashboard.</small>
-                                    </div>
-                                    {% elif rr.status == 'REJECTED' %}
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="badge bg-danger"><i class="bi bi-x-circle-fill me-1"></i>Retake Rejected</span>
-                                        {% if rr.admin_notes %}
-                                        <small class="text-muted">{{ rr.admin_notes }}</small>
-                                        {% endif %}
-                                    </div>
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2 border-top mt-2">
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                {% if r.retake_info.has_pending %}
+                                    <span class="badge bg-warning text-dark"><i class="bi bi-hourglass-split me-1"></i>Retake Request Pending</span>
+                                    <small class="text-muted">Submitted {{ r.retake_info.latest.created_at|date:"M d, Y" }}</small>
+                                {% elif r.retake_info.remaining > 0 %}
+                                    <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#retakeModal{{ r.exam.id }}">
+                                        <i class="bi bi-arrow-repeat me-1"></i>Request Retake
+                                    </button>
+                                    {% if r.retake_info.latest and r.retake_info.latest.status == 'REJECTED' %}
+                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Last Request Rejected</span>
                                     {% endif %}
+                                    <span class="badge bg-light text-primary border">
+                                        {{ r.retake_info.remaining }} of {{ max_retakes }} retakes left
+                                    </span>
+                                {% else %}
+                                    <span class="badge bg-secondary"><i class="bi bi-slash-circle me-1"></i>Max {{ max_retakes }} Retakes Reached</span>
                                 {% endif %}
-                            {% endfor %}
-                        {% else %}
-                            <!-- No request yet — show Request Retake button -->
-                            <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#retakeModal{{ r.exam.id }}">
-                                <i class="bi bi-arrow-repeat me-1"></i>Request Retake
-                            </button>
-                            <small class="text-muted ms-2">Must be approved by Super Admin</small>
-                        {% endif %}
-                        {% endwith %}
+                            </div>
+                            <small class="text-muted">Retakes used: <strong>{{ r.retake_info.approved_count }} / {{ max_retakes }}</strong></small>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -303,7 +290,7 @@
                             </div>
                             <div class="alert alert-info py-2 small mb-0">
                                 <i class="bi bi-info-circle me-1"></i>
-                                Only the Super Admin can approve retake requests. Once approved, your previous result will be cleared and you can retake the exam.
+                                Only the Super Admin can approve retake requests (up to {{ max_retakes }} retakes allowed per exam; {{ r.retake_info.remaining }} remaining). Once approved, your previous result will be cleared and you can retake the exam.
                             </div>
                         </div>
                         <div class="modal-footer">

@@ -287,21 +287,39 @@
         reviewStatus[q.id] = false;
     });
 
-    // 1. Audio Warning Alert (Web Audio API)
+    // 1. Clean Dual-Tone Proctoring Warning Chime (Web Audio API - Mac & Windows)
     function playWarningBeep() {
         try {
-            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            osc.type = 'sawtooth';
-            osc.frequency.setValueAtTime(440, audioCtx.currentTime);
-            osc.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.3);
-            gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.5);
-            osc.connect(gain);
-            gain.connect(audioCtx.destination);
-            osc.start();
-            osc.stop(audioCtx.currentTime + 0.5);
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            const audioCtx = new AudioCtx();
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+
+            const now = audioCtx.currentTime;
+            const pulses = [
+                { time: 0.00, freq: 880, dur: 0.14 },
+                { time: 0.16, freq: 660, dur: 0.16 },
+                { time: 0.36, freq: 880, dur: 0.14 },
+                { time: 0.52, freq: 660, dur: 0.20 },
+            ];
+
+            pulses.forEach(p => {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(p.freq, now + p.time);
+
+                gain.gain.setValueAtTime(0.001, now + p.time);
+                gain.gain.exponentialRampToValueAtTime(0.28, now + p.time + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + p.time + p.dur);
+
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now + p.time);
+                osc.stop(now + p.time + p.dur + 0.02);
+            });
         } catch (e) {
             console.log('Audio alert blocked:', e);
         }
@@ -1128,69 +1146,133 @@
         navigator.mediaDevices.getUserMedia({ video: true })
             .then(stream => {
                 video.srcObject = stream;
-                // Start real-time frame analyzer canvas
                 const canvas = document.createElement('canvas');
-                canvas.width = 64;
-                canvas.height = 48;
-                const ctx = canvas.getContext('2d');
+                canvas.width = 80;
+                canvas.height = 60;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
                 let prevData = null;
+                let absentStreak = 0;
+                let multiFaceStreak = 0;
+                let objectStreak = 0;
 
-                cameraCheckInterval = setInterval(() => {
-                    if (isExamSubmitted) { clearInterval(cameraCheckInterval); return; }
-                    if (video.readyState < 2) return;
+                // Use native FaceDetector API when browser supports it (Chrome/Edge Desktop & Mac)
+                const nativeDetector = (typeof window.FaceDetector === 'function')
+                    ? new window.FaceDetector({ fastMode: true, maxDetectedFaces: 3 })
+                    : null;
 
-                    ctx.drawImage(video, 0, 0, 64, 48);
-                    const imgData = ctx.getImageData(0, 0, 64, 48).data;
+                function analyzePresenceHeuristic() {
+                    ctx.drawImage(video, 0, 0, 80, 60);
+                    const imgData = ctx.getImageData(0, 0, 80, 60).data;
                     let totalBrightness = 0;
-                    let skinPixels = 0;
+                    let centerSkinPixels = 0;
+                    let centerPixelsCount = 0;
                     let darkObjectPixels = 0;
                     let pixelDiff = 0;
-                    const totalPixels = 64 * 48;
+                    const totalPixels = 80 * 60;
 
-                    for (let i = 0; i < imgData.length; i += 4) {
-                        const r = imgData[i];
-                        const g = imgData[i+1];
-                        const b = imgData[i+2];
-                        const brightness = (r + g + b) / 3;
-                        totalBrightness += brightness;
+                    for (let y = 0; y < 60; y++) {
+                        for (let x = 0; x < 80; x++) {
+                            const i = (y * 80 + x) * 4;
+                            const r = imgData[i];
+                            const g = imgData[i + 1];
+                            const b = imgData[i + 2];
+                            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                            totalBrightness += lum;
 
-                        // Skin-tone pixel detection heuristic
-                        if (r > 60 && g > 40 && b > 20 && r > g && r > b && (r - g) > 15) {
-                            skinPixels++;
-                        }
+                            // Check center/upper zone where candidate sits (x: 15%..85%, y: 5%..90%)
+                            const inCenter = (x >= 12 && x <= 68 && y >= 3 && y <= 54);
+                            if (inCenter) {
+                                centerPixelsCount++;
+                                // Inclusive YCbCr skin-tone chrominance detection (works across cool/warm LED lighting & all skin tones)
+                                const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+                                const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+                                if (lum > 28 && cb >= 70 && cb <= 135 && cr >= 125 && cr <= 185) {
+                                    centerSkinPixels++;
+                                }
+                                if (r < 18 && g < 18 && b < 18) {
+                                    darkObjectPixels++;
+                                }
+                            }
 
-                        // Sharp pitch dark/screen pixel detection (mobile devices / unauthorized objects)
-                        if (r < 22 && g < 22 && b < 22) {
-                            darkObjectPixels++;
-                        }
-
-                        if (prevData) {
-                            const diff = Math.abs(r - prevData[i]) + Math.abs(g - prevData[i+1]) + Math.abs(b - prevData[i+2]);
-                            if (diff > 80) pixelDiff++;
+                            if (prevData) {
+                                const diff = Math.abs(r - prevData[i]) + Math.abs(g - prevData[i + 1]) + Math.abs(b - prevData[i + 2]);
+                                if (diff > 95) pixelDiff++;
+                            }
                         }
                     }
 
                     const avgBrightness = totalBrightness / totalPixels;
-                    const skinRatio = skinPixels / totalPixels;
-                    const darkRatio = darkObjectPixels / totalPixels;
-                    prevData = imgData;
+                    const centerSkinRatio = centerPixelsCount > 0 ? (centerSkinPixels / centerPixelsCount) : 0;
+                    const centerDarkRatio = centerPixelsCount > 0 ? (darkObjectPixels / centerPixelsCount) : 0;
+                    const diffRatio = pixelDiff / totalPixels;
+                    prevData = new Uint8ClampedArray(imgData);
 
-                    if (avgBrightness < 12) {
-                        showCameraFocusWarning('FACE_ABSENT', 'Please focus on camera! Camera is covered or dark.');
-                        hideObjectWarning();
-                    } else if (skinRatio < 0.02) {
-                        showCameraFocusWarning('FACE_ABSENT', 'Please focus on camera! No face detected in front of screen.');
-                        hideObjectWarning();
-                    } else if (darkRatio > 0.40 && avgBrightness > 20) {
-                        showObjectWarning('OBJECT_DETECTED', 'Unauthorized mobile phone or external object detected! Please do not use objects.');
-                    } else if (pixelDiff > (totalPixels * 0.55)) {
-                        showCameraFocusWarning('MULTIPLE_FACES', 'Please focus on camera! Multiple persons or movement detected.');
-                        hideObjectWarning();
+                    if (avgBrightness < 8) {
+                        absentStreak++;
+                        multiFaceStreak = 0;
+                        objectStreak = 0;
+                        if (absentStreak >= 3) {
+                            showCameraFocusWarning('FACE_ABSENT', 'Please focus on camera! Camera appears covered or too dark.');
+                            hideObjectWarning();
+                        }
+                    } else if (centerSkinRatio < 0.005) {
+                        // Face truly absent from center frame — only warn after 3 consecutive misses (~7.5s)
+                        absentStreak++;
+                        multiFaceStreak = 0;
+                        if (absentStreak >= 3) {
+                            showCameraFocusWarning('FACE_ABSENT', 'Please stay in front of your camera.');
+                            hideObjectWarning();
+                        }
                     } else {
+                        // Candidate face/presence detected clearly in front of camera
+                        absentStreak = 0;
+                        multiFaceStreak = 0;
                         hideCameraFocusWarning();
-                        hideObjectWarning();
+
+                        if (centerDarkRatio > 0.55 && diffRatio > 0.25) {
+                            objectStreak++;
+                            if (objectStreak >= 2) {
+                                showObjectWarning('OBJECT_DETECTED', 'Unauthorized mobile phone or external object detected! Please do not use objects.');
+                            }
+                        } else {
+                            objectStreak = 0;
+                            hideObjectWarning();
+                        }
                     }
-                }, 2200);
+                }
+
+                cameraCheckInterval = setInterval(async () => {
+                    if (isExamSubmitted) { clearInterval(cameraCheckInterval); return; }
+                    if (video.readyState < 2 || video.videoWidth === 0) return;
+
+                    if (nativeDetector) {
+                        try {
+                            const faces = await nativeDetector.detect(video);
+                            if (faces.length === 1) {
+                                absentStreak = 0;
+                                multiFaceStreak = 0;
+                                hideCameraFocusWarning();
+                                hideObjectWarning();
+                                return;
+                            } else if (faces.length > 1) {
+                                absentStreak = 0;
+                                multiFaceStreak++;
+                                if (multiFaceStreak >= 2) {
+                                    showCameraFocusWarning('MULTIPLE_FACES', 'Multiple faces detected! Only the candidate should appear on camera.');
+                                }
+                                return;
+                            } else {
+                                // Native detector saw 0 faces (could be slight tilt); verify via YCbCr heuristic + streak
+                                analyzePresenceHeuristic();
+                                return;
+                            }
+                        } catch (e) {
+                            // Fall back silently to heuristic below
+                        }
+                    }
+
+                    analyzePresenceHeuristic();
+                }, 2500);
             })
             .catch(err => {
                 showCameraFocusWarning('WEBCAM_DISCONNECTED', 'Camera access blocked! Please enable your webcam.');

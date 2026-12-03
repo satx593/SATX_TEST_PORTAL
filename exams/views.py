@@ -1698,9 +1698,12 @@ def submit_exam(request, session_id):
     return redirect('student_results')
 
 
+MAX_RETAKES_PER_EXAM = 5
+
+
 @student_required
 def request_retake(request, exam_id):
-    """Allows students to submit a retest request maintained strictly by Super Admin."""
+    """Allows students to submit up to 5 retake requests per exam, maintained strictly by Super Admin."""
     exam = get_object_or_404(Exam, id=exam_id)
     assignment = get_object_or_404(ExamAssignment, exam=exam, student=request.user)
 
@@ -1710,11 +1713,14 @@ def request_retake(request, exam_id):
             messages.error(request, "Please provide a reason for requesting a retake.")
             return redirect('student_results')
 
-        # Check existing request
         from exams.models import ExamRetakeRequest
-        existing = ExamRetakeRequest.objects.filter(exam=exam, student=request.user, status='PENDING').first()
-        if existing:
+        approved_count = ExamRetakeRequest.objects.filter(exam=exam, student=request.user, status='APPROVED').count()
+        existing_pending = ExamRetakeRequest.objects.filter(exam=exam, student=request.user, status='PENDING').first()
+
+        if existing_pending:
             messages.warning(request, "You already have a pending retake request awaiting Super Admin authorization.")
+        elif approved_count >= MAX_RETAKES_PER_EXAM:
+            messages.error(request, f"Maximum limit of {MAX_RETAKES_PER_EXAM} retakes reached for this examination.")
         else:
             ExamRetakeRequest.objects.create(
                 exam=exam,
@@ -1725,9 +1731,12 @@ def request_retake(request, exam_id):
             AuditLog.objects.create(
                 user=request.user,
                 action='RETAKE_REQUESTED',
-                details=f"Student {request.user.username} submitted retake request for exam '{exam.title}'."
+                details=f"Student {request.user.username} submitted retake request (#{approved_count + 1}/{MAX_RETAKES_PER_EXAM}) for exam '{exam.title}'."
             )
-            messages.success(request, "Your retake request has been submitted to the Super Admin. You will be able to retake the test once the Super Admin approves it.")
+            messages.success(
+                request,
+                f"Retake request ({approved_count + 1} of {MAX_RETAKES_PER_EXAM}) submitted to Super Admin."
+            )
     return redirect('student_results')
 
 
@@ -1804,10 +1813,37 @@ def student_results(request):
         else:
             r.answers_list = []
 
-    retake_requests = {r.exam_id: r for r in ExamRetakeRequest.objects.filter(student=request.user)}
+    all_retake_reqs = ExamRetakeRequest.objects.filter(student=request.user).order_by('-created_at')
+    retake_by_exam = {}
+    for req in all_retake_reqs:
+        eid = req.exam_id
+        if eid not in retake_by_exam:
+            retake_by_exam[eid] = {
+                'latest': req,
+                'approved_count': 0,
+                'has_pending': False,
+                'remaining': MAX_RETAKES_PER_EXAM,
+            }
+        if req.status == 'APPROVED':
+            retake_by_exam[eid]['approved_count'] += 1
+        elif req.status == 'PENDING':
+            retake_by_exam[eid]['has_pending'] = True
+
+    for eid, info in retake_by_exam.items():
+        info['remaining'] = max(0, MAX_RETAKES_PER_EXAM - info['approved_count'])
+
+    for r in results_list:
+        info = retake_by_exam.get(r.exam_id, {
+            'latest': None,
+            'approved_count': 0,
+            'has_pending': False,
+            'remaining': MAX_RETAKES_PER_EXAM,
+        })
+        r.retake_info = info
+
     return render(request, 'student/results.html', {
         'results': results_list,
-        'retake_requests': retake_requests
+        'max_retakes': MAX_RETAKES_PER_EXAM,
     })
 
 
