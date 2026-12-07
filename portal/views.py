@@ -194,6 +194,8 @@ def admin_students(request):
 
             if User.objects.filter(username=username).exists():
                 messages.error(request, f"Username '{username}' already exists.")
+            elif email and User.objects.filter(email__iexact=email).exists():
+                messages.error(request, f"Email '{email}' is already registered. Please use a unique email address.")
             elif StudentProfile.objects.filter(reg_no=reg_no).exists():
                 messages.error(request, f"Registration No '{reg_no}' is already registered.")
             else:
@@ -264,6 +266,8 @@ def admin_students(request):
 
             if reg_no and StudentProfile.objects.filter(reg_no=reg_no).exclude(user=student_user).exists():
                 messages.error(request, f"Registration No '{reg_no}' is already registered to another candidate.")
+            elif email and User.objects.filter(email__iexact=email).exclude(id=student_user.id).exists():
+                messages.error(request, f"Email '{email}' is already registered to another user.")
             else:
                 student_user.first_name = first_name
                 student_user.last_name = last_name

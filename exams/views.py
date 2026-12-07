@@ -1176,40 +1176,53 @@ def take_exam(request, exam_id):
     saved_codes   = {a.question_id: a.submitted_code for a in session.answers.all()}
     saved_theories = {a.question_id: a.theory_answer for a in session.answers.all()}
 
-    # ── CODING EXAM: single-question LeetCode-style room ──────────────────
+    # ── CODING EXAM: multi-question LeetCode-style room ──────────────────
     coding_qs = [eq for eq in exam_questions if eq.question.question_type == 'CODING']
     if coding_qs:
-        # For coding exams, show one question at a time (or the first coding Q)
-        eq = coding_qs[0]
-        q  = eq.question
-
-        # Support multiple sample test cases split by "---"
-        raw_sample_in  = (q.sample_input  or '').strip()
-        raw_sample_out = (q.sample_output or '').strip()
-        raw_hidden_in  = (q.hidden_input  or '').strip()
-        raw_hidden_out = (q.hidden_output or '').strip()
-
         def split_cases(text):
-            parts = [p.strip() for p in text.split('---') if p.strip()]
-            return parts if parts else ([text] if text else [])
+            parts = [p.strip() for p in (text or '').strip().split('---') if p.strip()]
+            return parts if parts else ([(text or '').strip()] if (text or '').strip() else [])
 
-        sample_inputs  = split_cases(raw_sample_in)
-        sample_outputs = split_cases(raw_sample_out)
-        hidden_inputs  = split_cases(raw_hidden_in)
-        hidden_outputs = split_cases(raw_hidden_out)
+        coding_questions_data = []
+        for eq_item in coding_qs:
+            q_item = eq_item.question
+            coding_questions_data.append({
+                'id': q_item.id,
+                'title': q_item.question_text[:80],
+                'text': q_item.question_text,
+                'difficulty': q_item.difficulty,
+                'marks': eq_item.marks,
+                'input_format': q_item.input_format or '',
+                'output_format': q_item.output_format or '',
+                'constraints': q_item.constraints or '',
+                'sample_inputs': split_cases(q_item.sample_input),
+                'sample_outputs': split_cases(q_item.sample_output),
+                'hidden_inputs': split_cases(q_item.hidden_input),
+                'hidden_outputs': split_cases(q_item.hidden_output),
+                'saved_code': saved_codes.get(q_item.id, ''),
+            })
+
+        if exam.shuffle_questions:
+            random.Random(session.id).shuffle(coding_questions_data)
+
+        first_q = coding_questions_data[0]
+        eq = coding_qs[0]
+        q = eq.question
 
         return render(request, 'student/coding_exam_room.html', {
-            'exam':              exam,
-            'session':           session,
-            'question':          q,
-            'exam_question':     eq,
+            'exam': exam,
+            'session': session,
+            'question': q,
+            'exam_question': eq,
             'remaining_seconds': remaining_seconds,
             'initial_tab_switches': session.tab_switch_count,
-            'sample_input_json':  json.dumps(sample_inputs),
-            'sample_output_json': json.dumps(sample_outputs),
-            'hidden_input_json':  json.dumps(hidden_inputs),
-            'hidden_output_json': json.dumps(hidden_outputs),
-            'saved_code':         saved_codes.get(q.id, ''),
+            'coding_questions_data': coding_questions_data,
+            'coding_questions_count': len(coding_questions_data),
+            'sample_input_json': json.dumps(first_q['sample_inputs']),
+            'sample_output_json': json.dumps(first_q['sample_outputs']),
+            'hidden_input_json': json.dumps(first_q['hidden_inputs']),
+            'hidden_output_json': json.dumps(first_q['hidden_outputs']),
+            'saved_code': first_q['saved_code'],
         })
 
     # ── MCQ / THEORY / PRACTICAL EXAM: standard exam room ──────────────────

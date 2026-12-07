@@ -252,7 +252,7 @@ html, body { width: 100%; height: 100%; background: #1a1a2e; color: #cdd6f4; fon
         <div class="tb-right">
             <span id="runStatus">Ready</span>
             <button class="tb-btn tb-btn-green" onclick="runAllCases()">⚡ Run All</button>
-            <button class="tb-btn tb-btn-red"   onclick="openSubmitModal()">🚀 Submit</button>
+            <button class="tb-btn tb-btn-red" id="topSubmitBtn" onclick="handleQuestionSubmit()">🚀 Submit</button>
         </div>
     </div>
 
@@ -261,36 +261,37 @@ html, body { width: 100%; height: 100%; background: #1a1a2e; color: #cdd6f4; fon
 
         <!-- LEFT: Problem Description -->
         <div id="leftPanel">
-            <div class="panel-tabs">
+            <div class="panel-tabs" style="justify-content: space-between; align-items: center; padding-right: 10px;">
                 <div class="ptab active">📋 Description</div>
+                <div id="qSwitcherBar" style="display:flex; gap:4px; flex-wrap:wrap; padding:4px 0;"></div>
             </div>
             <div id="problemScroll">
-                <div class="p-title">{{ question.question_text|truncatewords:8 }}</div>
+                <div class="p-title" id="probTitle">{{ question.question_text|truncatewords:8 }}</div>
                 <div class="p-meta">
-                    <span class="diff-pill diff-{{ question.difficulty }}">{{ question.difficulty }}</span>
-                    <span class="marks-pill">🏅 {{ exam_question.marks }} Marks</span>
+                    <span class="diff-pill diff-{{ question.difficulty }}" id="probDiff">{{ question.difficulty }}</span>
+                    <span class="marks-pill" id="probMarks">🏅 {{ exam_question.marks }} Marks</span>
                 </div>
-                <div class="p-desc">{{ question.question_text }}</div>
+                <div class="p-desc" id="probDesc">{{ question.question_text }}</div>
 
-                {% if question.input_format %}
-                <div class="p-section">Input Format</div>
-                <div class="p-desc">{{ question.input_format }}</div>
-                {% endif %}
-
-                {% if question.output_format %}
-                <div class="p-section">Output Format</div>
-                <div class="p-desc">{{ question.output_format }}</div>
-                {% endif %}
-
-                {% if question.sample_input %}
-                <div class="p-section">Example 1</div>
-                <div class="example-block">
-                    <div class="ex-label">Input:</div>
-                    <div class="ex-val">{{ question.sample_input }}</div>
-                    <div class="ex-label" style="margin-top:8px;">Output:</div>
-                    <div class="ex-val">{{ question.sample_output }}</div>
+                <div id="probInputFormatWrap" {% if not question.input_format %}style="display:none;"{% endif %}>
+                    <div class="p-section">Input Format</div>
+                    <div class="p-desc" id="probInputFormat">{{ question.input_format }}</div>
                 </div>
-                {% endif %}
+
+                <div id="probOutputFormatWrap" {% if not question.output_format %}style="display:none;"{% endif %}>
+                    <div class="p-section">Output Format</div>
+                    <div class="p-desc" id="probOutputFormat">{{ question.output_format }}</div>
+                </div>
+
+                <div id="probExampleWrap" {% if not question.sample_input %}style="display:none;"{% endif %}>
+                    <div class="p-section">Example 1</div>
+                    <div class="example-block">
+                        <div class="ex-label">Input:</div>
+                        <div class="ex-val" id="probSampleIn">{{ question.sample_input }}</div>
+                        <div class="ex-label" style="margin-top:8px;">Output:</div>
+                        <div class="ex-val" id="probSampleOut">{{ question.sample_output }}</div>
+                    </div>
+                </div>
 
                 <div class="p-section">Constraints</div>
                 <div class="p-constraints">
@@ -331,7 +332,8 @@ html, body { width: 100%; height: 100%; background: #1a1a2e; color: #cdd6f4; fon
                     <button class="btn-run-code" onclick="runCurrentCase()">▶ Run</button>
                     <button class="btn-run-all" onclick="runAllCases()">⚡ Run All Cases</button>
                     <div id="tcResultSummary"></div>
-                    <button class="btn-submit-final" onclick="openSubmitModal()">🚀 Submit</button>
+                    <button class="tb-btn tb-btn-green" id="saveNextBtn" onclick="saveAndNextQuestion()" style="display:none; padding:6px 14px; font-weight:700;">Save &amp; Next →</button>
+                    <button class="btn-submit-final" id="tcSubmitBtn" onclick="handleQuestionSubmit()">🚀 Submit Exam</button>
                 </div>
             </div>
         </div>
@@ -399,14 +401,17 @@ html, body { width: 100%; height: 100%; background: #1a1a2e; color: #cdd6f4; fon
     <input type="hidden" name="submitted_code" id="formSubmittedCode">
 </form>
 
+{{ coding_questions_data|json_script:"coding-questions-data" }}
 <script>
 // ══ DATA ══
+const CODING_QUESTIONS = JSON.parse(document.getElementById('coding-questions-data').textContent);
+let   currentQIdx      = 0;
 const SESSION_ID       = {{ session.id }};
-const QUESTION_ID      = {{ question.id }};
-const SAMPLE_INPUTS    = {{ sample_input_json|safe }};
-const SAMPLE_OUTPUTS   = {{ sample_output_json|safe }};
-const HIDDEN_INPUTS    = {{ hidden_input_json|safe }};
-const HIDDEN_OUTPUTS   = {{ hidden_output_json|safe }};
+let   QUESTION_ID      = CODING_QUESTIONS[0].id;
+let   SAMPLE_INPUTS    = CODING_QUESTIONS[0].sample_inputs;
+let   SAMPLE_OUTPUTS   = CODING_QUESTIONS[0].sample_outputs;
+let   HIDDEN_INPUTS    = CODING_QUESTIONS[0].hidden_inputs;
+let   HIDDEN_OUTPUTS   = CODING_QUESTIONS[0].hidden_outputs;
 const SAVE_URL         = "{% url 'save_answer_api' %}";
 const SUBMIT_URL       = "{% url 'submit_exam' session_id=session.id %}";
 const RUN_URL          = "{% url 'run_code_api' %}";
@@ -418,6 +423,8 @@ let   isSubmitted      = false;
 let   currentLang      = 'python';
 let   activeCaseIdx    = 0;
 let   testCases        = [];
+const savedCodeMap     = {};
+CODING_QUESTIONS.forEach(q => { savedCodeMap[q.id] = q.saved_code || ''; });
 
 // ══ CODEMIRROR ══
 const editor = CodeMirror.fromTextArea(document.getElementById('codeArea'), {
@@ -449,8 +456,90 @@ function clearEditor() { editor.setValue(''); editor.focus(); }
 function resetBoilerplate() { editor.setValue(boilerplate(currentLang)); editor.focus(); }
 
 // Set initial boilerplate
-const savedCode = `{{ saved_code|escapejs }}`;
-editor.setValue(savedCode || boilerplate('python'));
+editor.setValue(savedCodeMap[QUESTION_ID] || boilerplate('python'));
+
+function renderQuestionSwitcher() {
+    const bar = document.getElementById('qSwitcherBar');
+    if (!bar) return;
+    bar.innerHTML = '';
+    CODING_QUESTIONS.forEach((q, idx) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        const hasCode = !!(savedCodeMap[q.id] && savedCodeMap[q.id].trim());
+        const isActive = (idx === currentQIdx);
+        b.textContent = `Q${idx + 1}${hasCode ? ' ✓' : ''}`;
+        b.style.cssText = `padding:2px 8px; font-size:0.75rem; font-weight:700; border-radius:4px; cursor:pointer; border:1px solid ${isActive ? '#58a6ff' : (hasCode ? '#2ea043' : '#30363d')}; background:${isActive ? '#1f6feb' : (hasCode ? '#1a7f3733' : '#21262d')}; color:#fff;`;
+        b.onclick = () => switchCodingQuestion(idx);
+        bar.appendChild(b);
+    });
+    const isLast = (currentQIdx >= CODING_QUESTIONS.length - 1);
+    const nextBtn = document.getElementById('saveNextBtn');
+    if (nextBtn) {
+        nextBtn.style.display = (CODING_QUESTIONS.length > 1 && !isLast) ? 'inline-block' : 'none';
+    }
+    const topSub = document.getElementById('topSubmitBtn');
+    const tcSub = document.getElementById('tcSubmitBtn');
+    const label = isLast ? '🚀 Submit Exam' : '🚀 Submit & Next →';
+    if (topSub) topSub.textContent = label;
+    if (tcSub) tcSub.textContent = label;
+}
+
+function handleQuestionSubmit() {
+    if (currentQIdx < CODING_QUESTIONS.length - 1) {
+        saveAndNextQuestion();
+    } else {
+        openSubmitModal();
+    }
+}
+
+function switchCodingQuestion(idx) {
+    if (idx < 0 || idx >= CODING_QUESTIONS.length) return;
+    // Save current question code before switching
+    savedCodeMap[QUESTION_ID] = editor.getValue();
+    autoSaveCode();
+
+    currentQIdx = idx;
+    const q = CODING_QUESTIONS[idx];
+    QUESTION_ID = q.id;
+    SAMPLE_INPUTS = q.sample_inputs || [];
+    SAMPLE_OUTPUTS = q.sample_outputs || [];
+    HIDDEN_INPUTS = q.hidden_inputs || [];
+    HIDDEN_OUTPUTS = q.hidden_outputs || [];
+
+    document.getElementById('probTitle').textContent = `Q${idx + 1}. ${q.title}`;
+    const diffEl = document.getElementById('probDiff');
+    diffEl.textContent = q.difficulty;
+    diffEl.className = `diff-pill diff-${q.difficulty}`;
+    document.getElementById('probMarks').textContent = `🏅 ${q.marks} Marks`;
+    document.getElementById('probDesc').textContent = q.text;
+
+    const inWrap = document.getElementById('probInputFormatWrap');
+    inWrap.style.display = q.input_format ? '' : 'none';
+    document.getElementById('probInputFormat').textContent = q.input_format || '';
+
+    const outWrap = document.getElementById('probOutputFormatWrap');
+    outWrap.style.display = q.output_format ? '' : 'none';
+    document.getElementById('probOutputFormat').textContent = q.output_format || '';
+
+    const exWrap = document.getElementById('probExampleWrap');
+    exWrap.style.display = SAMPLE_INPUTS.length ? '' : 'none';
+    document.getElementById('probSampleIn').textContent = SAMPLE_INPUTS[0] || '';
+    document.getElementById('probSampleOut').textContent = SAMPLE_OUTPUTS[0] || '';
+
+    editor.setValue(savedCodeMap[QUESTION_ID] || boilerplate(currentLang));
+    activeCaseIdx = 0;
+    document.getElementById('tcResultSummary').innerHTML = '';
+    initTestCases();
+    renderQuestionSwitcher();
+}
+
+function saveAndNextQuestion() {
+    savedCodeMap[QUESTION_ID] = editor.getValue();
+    autoSaveCode();
+    if (currentQIdx < CODING_QUESTIONS.length - 1) {
+        switchCodingQuestion(currentQIdx + 1);
+    }
+}
 
 // ══ TEST CASES ══
 function initTestCases() {
@@ -691,8 +780,10 @@ function doFinalSubmit() {
 
 function autoSaveCode(callback) {
     const code = editor.getValue();
+    savedCodeMap[QUESTION_ID] = code;
     fetch(SAVE_URL, {
         method: 'POST',
+        keepalive: true,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
             session_id: SESSION_ID,
@@ -702,7 +793,7 @@ function autoSaveCode(callback) {
             is_review: false
         })
     })
-    .then(() => { if (callback) callback(); })
+    .then(() => { renderQuestionSwitcher(); if (callback) callback(); })
     .catch(() => { if (callback) callback(); });
 }
 
@@ -903,6 +994,7 @@ function esc(str) {
 
 // ══ INIT ══
 initTestCases();
+renderQuestionSwitcher();
 </script>
 </body>
 </html>
