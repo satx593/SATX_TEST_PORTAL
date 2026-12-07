@@ -252,7 +252,7 @@ html, body { width: 100%; height: 100%; background: #1a1a2e; color: #cdd6f4; fon
         <div class="tb-right">
             <span id="runStatus">Ready</span>
             <button class="tb-btn tb-btn-green" onclick="runAllCases()">⚡ Run All</button>
-            <button class="tb-btn tb-btn-red" id="topSubmitBtn" onclick="handleQuestionSubmit()">🚀 Submit</button>
+            <button class="tb-btn tb-btn-red" id="topSubmitBtn" onclick="handleQuestionSubmit()">Next →</button>
         </div>
     </div>
 
@@ -329,11 +329,11 @@ html, body { width: 100%; height: 100%; background: #1a1a2e; color: #cdd6f4; fon
                 <div id="tcTabRow"></div>
                 <div id="tcContent"></div>
                 <div id="tcActions">
+                    <button class="tb-btn" id="prevCodingBtn" onclick="prevCodingQuestion()" style="display:none; padding:6px 12px;">← Previous</button>
                     <button class="btn-run-code" onclick="runCurrentCase()">▶ Run</button>
                     <button class="btn-run-all" onclick="runAllCases()">⚡ Run All Cases</button>
                     <div id="tcResultSummary"></div>
-                    <button class="tb-btn tb-btn-green" id="saveNextBtn" onclick="saveAndNextQuestion()" style="display:none; padding:6px 14px; font-weight:700;">Save &amp; Next →</button>
-                    <button class="btn-submit-final" id="tcSubmitBtn" onclick="handleQuestionSubmit()">🚀 Submit Exam</button>
+                    <button class="btn-submit-final" id="tcSubmitBtn" onclick="handleQuestionSubmit()">Next →</button>
                 </div>
             </div>
         </div>
@@ -473,15 +473,21 @@ function renderQuestionSwitcher() {
         bar.appendChild(b);
     });
     const isLast = (currentQIdx >= CODING_QUESTIONS.length - 1);
-    const nextBtn = document.getElementById('saveNextBtn');
-    if (nextBtn) {
-        nextBtn.style.display = (CODING_QUESTIONS.length > 1 && !isLast) ? 'inline-block' : 'none';
+    const prevBtn = document.getElementById('prevCodingBtn');
+    if (prevBtn) {
+        prevBtn.style.display = (CODING_QUESTIONS.length > 1 && currentQIdx > 0) ? 'inline-block' : 'none';
     }
     const topSub = document.getElementById('topSubmitBtn');
     const tcSub = document.getElementById('tcSubmitBtn');
-    const label = isLast ? '🚀 Submit Exam' : '🚀 Submit & Next →';
+    const label = isLast ? '🏁 Finish Test & Review' : 'Next →';
     if (topSub) topSub.textContent = label;
     if (tcSub) tcSub.textContent = label;
+}
+
+function prevCodingQuestion() {
+    if (currentQIdx > 0) {
+        switchCodingQuestion(currentQIdx - 1);
+    }
 }
 
 function handleQuestionSubmit() {
