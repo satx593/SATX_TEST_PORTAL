@@ -311,4 +311,60 @@
         {% endfor %}
     </div>
 </div>
+
+<!-- Pusvanam (Confetti & Flower Shower) Celebration Animation for Top / Passed Performers -->
+<canvas id="pusvanamCanvas" style="position:fixed; inset:0; width:100vw; height:100vh; pointer-events:none; z-index:99999; display:none;"></canvas>
+<script>
+(function() {
+    const hasPassed = {% for r in results %}{% if r.is_passed %}true{% endif %}{% endfor %}false;
+    if (!hasPassed) return;
+
+    const canvas = document.getElementById('pusvanamCanvas');
+    if (!canvas) return;
+    canvas.style.display = 'block';
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    const colors = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4', '#6a4c93', '#ff99c8', '#ffd166'];
+    const particles = Array.from({ length: 120 }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * -canvas.height,
+        w: 6 + Math.random() * 8,
+        h: 4 + Math.random() * 6,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        vx: (Math.random() - 0.5) * 3,
+        vy: 2.5 + Math.random() * 4,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 0.2
+    }));
+
+    const startTime = Date.now();
+    function animate() {
+        const elapsed = Date.now() - startTime;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        particles.forEach(p => {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.rot += p.vrot;
+            if (p.y > canvas.height + 20 && elapsed < 4000) {
+                p.y = -15;
+                p.x = Math.random() * canvas.width;
+            }
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rot);
+            ctx.fillStyle = p.color;
+            ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+            ctx.restore();
+        });
+        if (elapsed < 5500) {
+            requestAnimationFrame(animate);
+        } else {
+            canvas.style.display = 'none';
+        }
+    }
+    animate();
+})();
+</script>
 {% endblock %}

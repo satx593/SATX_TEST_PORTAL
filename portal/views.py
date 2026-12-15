@@ -736,11 +736,17 @@ def _get_filtered_results(request):
             Q(student__student_profile__course__in=handled_courses)
         ).distinct()
 
+    course_id = request.GET.get('course_id', '').strip()
     exam_id = request.GET.get('exam_id', '').strip()
     batch_id = request.GET.get('batch_id', '').strip()
     status = request.GET.get('status', '').strip().upper()
     search = request.GET.get('search', '').strip()
 
+    if course_id and course_id.isdigit():
+        cid = int(course_id)
+        results = results.filter(
+            Q(exam__course_id=cid) | Q(exam__courses__id=cid) | Q(student__student_profile__course_id=cid)
+        ).distinct()
     if exam_id and exam_id.isdigit():
         results = results.filter(exam_id=int(exam_id))
     if batch_id and batch_id.isdigit():
@@ -809,8 +815,10 @@ def admin_leaderboard(request):
     avg_score = round(sum(float(r.percentage) for r in ranked_results) / total_count, 1) if total_count > 0 else 0.0
     top_score = float(ranked_results[0].percentage) if ranked_results else 0.0
 
+    courses = request.user.get_handled_courses().filter(is_active=True).order_by('name')
     exams = request.user.get_visible_exams().order_by('-start_time')
     batches = request.user.get_handled_batches().order_by('name')
+    course_id = request.GET.get('course_id', '').strip()
 
     selected_exam = None
     if exam_id and exam_id.isdigit():
@@ -829,6 +837,8 @@ def admin_leaderboard(request):
         'pass_rate': pass_rate,
         'avg_score': avg_score,
         'top_score': top_score,
+        'courses': courses,
+        'selected_course_id': int(course_id) if course_id and course_id.isdigit() else None,
         'exams': exams,
         'batches': batches,
         'selected_exam': selected_exam,

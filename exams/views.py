@@ -742,11 +742,14 @@ def pdf_review(request, import_id=0):
         action = request.POST.get('action')
         if action == 'approve_single':
             q_id = request.POST.get('question_id')
-            q = get_object_or_404(Question, id=q_id, created_by=request.user)
-            # Update question text if edited
+            q = get_object_or_404(request.user.get_visible_questions(), id=q_id)
+            # Update question text and marks if edited
             q_text = request.POST.get('question_text', '').strip()
             if q_text:
                 q.question_text = q_text
+            marks_val = request.POST.get('marks')
+            if marks_val and str(marks_val).isdigit() and int(marks_val) > 0:
+                q.marks = int(marks_val)
 
             # Update option texts and correct answer for MCQs, or keywords for Theory
             if q.question_type == 'THEORY':
@@ -941,8 +944,10 @@ def edit_exam(request, exam_id):
     courses = request.user.get_handled_courses().filter(is_active=True)
     batches = request.user.get_handled_batches().filter(is_active=True)
     approved_questions = request.user.get_visible_questions().filter(is_approved=True).select_related('course', 'pdf_import').order_by('id')
-    # IDs of questions already in this exam
+    visible_students = request.user.get_visible_students().select_related('student_profile', 'student_profile__course', 'student_profile__batch').order_by('first_name', 'username')
+    # IDs of questions and students already in this exam
     selected_q_ids = set(ExamQuestion.objects.filter(exam=exam).values_list('question_id', flat=True))
+    assigned_student_ids = set(ExamAssignment.objects.filter(exam=exam).values_list('student_id', flat=True))
 
     if request.method == 'POST':
         exam.title = request.POST.get('title', exam.title).strip()
@@ -994,6 +999,12 @@ def edit_exam(request, exam_id):
         for student_profile in target_students:
             ExamAssignment.objects.get_or_create(exam=exam, student=student_profile.user)
 
+        # Also assign any newly selected individual students in Edit Exam
+        selected_student_ids = request.POST.getlist('selected_students')
+        if selected_student_ids:
+            for stu in User.objects.filter(id__in=selected_student_ids, role='STUDENT'):
+                ExamAssignment.objects.get_or_create(exam=exam, student=stu)
+
         AuditLog.objects.create(
             user=request.user,
             action='EXAM_EDITED',
@@ -1008,6 +1019,8 @@ def edit_exam(request, exam_id):
         'batches': batches,
         'questions': approved_questions.order_by('id'),
         'selected_q_ids': selected_q_ids,
+        'students': visible_students,
+        'assigned_student_ids': assigned_student_ids,
     })
 
 

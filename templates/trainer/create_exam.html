@@ -141,8 +141,8 @@
                                 <input type="number" class="form-control" name="duration_minutes" value="30" min="5" required>
                             </div>
                             <div class="col-4">
-                                <label class="form-label small fw-semibold">Pass Marks</label>
-                                <input type="number" class="form-control" name="pass_marks" value="20" min="1" required>
+                                <label class="form-label small fw-semibold">Pass Marks (75% Auto)</label>
+                                <input type="number" class="form-control" name="pass_marks" id="passMarksInput" value="75" min="1" required oninput="this.dataset.manual='1'">
                             </div>
                         </div>
                         <div class="row g-2 mb-3">
@@ -411,6 +411,18 @@
         const badge = document.getElementById('selectedCountBadge');
         if (badge) {
             badge.innerText = checkedTotal.length + ' Selected';
+        }
+        const passInput = document.getElementById('passMarksInput');
+        if (passInput && !passInput.dataset.manual && checkedTotal.length > 0) {
+            let totalM = 0;
+            checkedTotal.forEach(cb => {
+                const mEl = document.getElementById('q_marks_' + cb.value);
+                const mVal = mEl ? parseInt(mEl.innerText) : 1;
+                totalM += (isNaN(mVal) ? 1 : mVal);
+            });
+            if (totalM > 0) {
+                passInput.value = Math.max(1, Math.round(totalM * 0.75));
+            }
         }
         const master = document.getElementById('selectAllQuestions');
         if (master) {

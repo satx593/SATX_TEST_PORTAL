@@ -58,9 +58,15 @@
                         {% csrf_token %}
                         <input type="hidden" name="question_id" value="{{ q.id }}">
 
-                        <div class="mb-3">
-                            <label class="form-label small fw-semibold">Question Text (Editable)</label>
-                            <textarea class="form-control" name="question_text" rows="2" placeholder="Edit question text if needed...">{{ q.question_text }}</textarea>
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-10">
+                                <label class="form-label small fw-semibold">Question Text (Editable)</label>
+                                <textarea class="form-control" name="question_text" rows="2" placeholder="Edit question text if needed...">{{ q.question_text }}</textarea>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-semibold">Marks</label>
+                                <input type="number" class="form-control" name="marks" value="{{ q.marks }}" min="1" required>
+                            </div>
                         </div>
 
                         {% if q.question_type == 'THEORY' %}

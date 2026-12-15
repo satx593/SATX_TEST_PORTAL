@@ -88,12 +88,43 @@
                                 <option value="ENDED" {% if exam.status == 'ENDED' %}selected{% endif %}>Ended (closed)</option>
                             </select>
                         </div>
-                        <div class="form-check form-switch">
+                        <div class="form-check form-switch mb-3">
                             <input class="form-check-input" type="checkbox" id="proctoringSwitch" name="is_proctored" {% if exam.is_proctored %}checked{% endif %}>
                             <label class="form-check-label fw-semibold" for="proctoringSwitch">
                                 <i class="bi bi-camera-video-fill text-danger me-1"></i>Enable AI Webcam Proctoring
                             </label>
                         </div>
+
+                        <!-- Add / Assign New Students to Existing Exam -->
+                        <div class="border rounded p-2 bg-light">
+                            <label class="form-label small fw-bold text-primary mb-1">
+                                <i class="bi bi-person-plus-fill me-1"></i>Add / Manage Assigned Students
+                            </label>
+                            <input type="text" class="form-control form-control-sm mb-2" id="editExamStudentSearch" placeholder="Search student name or reg no..." onkeyup="filterEditExamStudents(this.value)">
+                            <div style="max-height: 170px; overflow-y: auto;">
+                                {% for s in students %}
+                                <div class="form-check edit-stu-row py-1 border-bottom border-white" data-name="{{ s.display_name|lower }}" data-reg="{{ s.student_profile.reg_no|default:''|lower }}">
+                                    <input class="form-check-input" type="checkbox" name="selected_students" value="{{ s.id }}" id="edit_stu_{{ s.id }}" {% if s.id in assigned_student_ids %}checked{% endif %}>
+                                    <label class="form-check-label small w-100" for="edit_stu_{{ s.id }}">
+                                        <strong>{{ s.display_name }}</strong>
+                                        <span class="badge bg-white text-dark border ms-1">{{ s.student_profile.reg_no|default:s.username }}</span>
+                                    </label>
+                                </div>
+                                {% empty %}
+                                <div class="text-muted small text-center py-2">No students available.</div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        <script>
+                        function filterEditExamStudents(q) {
+                            q = (q || '').toLowerCase().trim();
+                            document.querySelectorAll('.edit-stu-row').forEach(r => {
+                                const n = r.getAttribute('data-name') || '';
+                                const reg = r.getAttribute('data-reg') || '';
+                                r.style.display = (!q || n.includes(q) || reg.includes(q)) ? '' : 'none';
+                            });
+                        }
+                        </script>
                     </div>
                 </div>
 
