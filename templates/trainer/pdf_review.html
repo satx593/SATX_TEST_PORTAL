@@ -63,6 +63,14 @@
                             <textarea class="form-control" name="question_text" rows="2" placeholder="Edit question text if needed...">{{ q.question_text }}</textarea>
                         </div>
 
+                        {% if q.question_type == 'THEORY' %}
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold text-primary">
+                                <i class="bi bi-key-fill me-1"></i>Expected Keywords (comma-separated, auto-extracted for grading):
+                            </label>
+                            <input type="text" class="form-control" name="keywords" value="{{ q.keywords }}" placeholder="e.g. encapsulation, inheritance, polymorphism">
+                        </div>
+                        {% else %}
                         <div class="mb-2">
                             <label class="form-label small fw-semibold text-secondary">
                                 <i class="bi bi-pencil-square me-1"></i>Options (Select radio for correct answer &amp; edit text directly if needed):
@@ -82,6 +90,7 @@
                             </div>
                             {% endfor %}
                         </div>
+                        {% endif %}
 
                         <div class="d-flex justify-content-between align-items-center pt-3 border-top flex-wrap gap-2">
                             <small class="text-muted"><i class="bi bi-info-circle me-1"></i>You can edit any option above and select the correct radio button.</small>

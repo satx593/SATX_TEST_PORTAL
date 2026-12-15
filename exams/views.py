@@ -662,12 +662,14 @@ def pdf_import(request):
 
         try:
             for item in extracted_items:
+                q_type = item.get('question_type', 'MCQ_SINGLE')
                 q = Question.objects.create(
-                    question_type='MCQ_SINGLE',
+                    question_type=q_type,
                     course=course,
                     topic=item.get('topic') or f"PDF: {pdf_orig_name}",
                     question_text=item['text'],
-                    marks=item.get('marks', 1),
+                    keywords=item.get('keywords', ''),
+                    marks=item.get('marks', 5 if q_type == 'THEORY' else 1),
                     created_by=request.user,
                     is_approved=False,
                     pdf_import=import_rec,
@@ -676,7 +678,7 @@ def pdf_import(request):
 
                 corr_letter = item.get('correct_answer')
 
-                for opt_letter, opt_val in item['options'].items():
+                for opt_letter, opt_val in item.get('options', {}).items():
                     QuestionOption.objects.create(
                         question=q,
                         option_letter=opt_letter,
@@ -746,15 +748,18 @@ def pdf_review(request, import_id=0):
             if q_text:
                 q.question_text = q_text
 
-            # Update option texts and correct answer
-            corr_letter = request.POST.get('correct_option')
-            for opt in q.options.all():
-                opt_key = f'option_{opt.option_letter.lower()}'
-                edited_opt_text = request.POST.get(opt_key, '').strip()
-                if edited_opt_text:
-                    opt.option_text = edited_opt_text
-                opt.is_correct = (opt.option_letter == corr_letter)
-                opt.save()
+            # Update option texts and correct answer for MCQs, or keywords for Theory
+            if q.question_type == 'THEORY':
+                q.keywords = request.POST.get('keywords', '').strip()
+            else:
+                corr_letter = request.POST.get('correct_option')
+                for opt in q.options.all():
+                    opt_key = f'option_{opt.option_letter.lower()}'
+                    edited_opt_text = request.POST.get(opt_key, '').strip()
+                    if edited_opt_text:
+                        opt.option_text = edited_opt_text
+                    opt.is_correct = (opt.option_letter == corr_letter)
+                    opt.save()
 
             q.is_approved = True
             q.save()

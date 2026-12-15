@@ -1109,9 +1109,17 @@
     function showCameraFocusWarning(type, message) {
         const now = Date.now();
         if (cameraBannerDetail) cameraBannerDetail.innerText = message;
+        const titleEl = cameraBanner ? cameraBanner.querySelector('strong') : null;
+        if (titleEl) {
+            titleEl.innerHTML = (type === 'MULTIPLE_FACES')
+                ? '<i class="bi bi-people-fill me-1 text-warning"></i>Multiple People Detected!'
+                : '<i class="bi bi-exclamation-triangle-fill me-1 text-warning"></i>Please Focus on Camera!';
+        }
         if (cameraBanner) cameraBanner.style.display = 'block';
         if (proctorAlertMsg) {
-            proctorAlertMsg.innerHTML = `<span class="text-danger fw-bold"><i class="bi bi-exclamation-triangle-fill me-1"></i>Please Focus on Camera</span>`;
+            proctorAlertMsg.innerHTML = (type === 'MULTIPLE_FACES')
+                ? `<span class="text-danger fw-bold"><i class="bi bi-people-fill me-1"></i>Multiple People Detected!</span>`
+                : `<span class="text-danger fw-bold"><i class="bi bi-exclamation-triangle-fill me-1"></i>Please Focus on Camera</span>`;
         }
 
         if (now - lastCamWarningTime > 5000) {
@@ -1261,7 +1269,7 @@
                                 absentStreak = 0;
                                 multiFaceStreak++;
                                 if (multiFaceStreak >= 2) {
-                                    showCameraFocusWarning('MULTIPLE_FACES', 'Multiple faces detected! Only the candidate should appear on camera.');
+                                    showCameraFocusWarning('MULTIPLE_FACES', 'Multiple people detected! Only one candidate is allowed in front of the camera.');
                                 }
                                 return;
                             } else {
