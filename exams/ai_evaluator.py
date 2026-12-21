@@ -287,6 +287,70 @@ def _suggest_verification_sources(question_text: str, student_answer: str) -> Li
     return sources[:3]
 
 
+def _fetch_reference_knowledge(question_text: str) -> Tuple[str, List[str]]:
+    """
+    Fetches concise, authoritative reference text from public web knowledge APIs
+    (Wikipedia REST summary / DuckDuckGo Instant Answer) when no API key is set.
+    Completely safe: returns ('', []) on any timeout or network error.
+    """
+    query = re.sub(r'^(?:what\s+(?:is|are)|define|explain|describe|write\s+(?:a\s+)?short\s+note\s+on)\s+', '', (question_text or '').strip(), flags=re.IGNORECASE)
+    query = re.sub(r'[?!.:]+$', '', query).strip()
+    if len(query) < 3:
+        return '', []
+
+    snippets: List[str] = []
+    sources: List[str] = []
+
+    # 1. DuckDuckGo Instant Answer API (free, no key required)
+    try:
+        resp = requests.get(
+            'https://api.duckduckgo.com/',
+            params={'q': query, 'format': 'json', 'no_html': '1', 'skip_disambig': '1'},
+            timeout=5,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            abstract = (data.get('AbstractText') or '').strip()
+            abs_url = (data.get('AbstractURL') or '').strip()
+            if abstract:
+                snippets.append(abstract)
+                if abs_url:
+                    sources.append(abs_url)
+    except Exception:
+        pass
+
+    # 2. Wikipedia search + summary (free, no key required)
+    if not snippets:
+        try:
+            search_resp = requests.get(
+                'https://en.wikipedia.org/w/api.php',
+                params={'action': 'opensearch', 'search': query, 'limit': 1, 'namespace': 0, 'format': 'json'},
+                headers={'User-Agent': 'SATX-Exam-Portal/1.0'},
+                timeout=5,
+            )
+            if search_resp.status_code == 200:
+                sdata = search_resp.json()
+                if len(sdata) >= 4 and sdata[1]:
+                    title = sdata[1][0]
+                    sum_resp = requests.get(
+                        f'https://en.wikipedia.org/api/rest_v1/page/summary/{requests.utils.quote(title)}',
+                        headers={'User-Agent': 'SATX-Exam-Portal/1.0'},
+                        timeout=5,
+                    )
+                    if sum_resp.status_code == 200:
+                        j = sum_resp.json()
+                        extract = (j.get('extract') or '').strip()
+                        page_url = ((j.get('content_urls') or {}).get('desktop') or {}).get('page', '')
+                        if extract:
+                            snippets.append(extract)
+                            if page_url:
+                                sources.append(page_url)
+        except Exception:
+            pass
+
+    return ' '.join(snippets).strip(), sources
+
+
 def _evaluate_with_gemini(
     question_text: str,
     reference_answer: str,
@@ -295,14 +359,16 @@ def _evaluate_with_gemini(
     max_marks: float,
     api_key: str,
 ) -> Optional[Dict[str, Any]]:
-    """Evaluates answer using Google Gemini API with strict JSON rubric output."""
-    model = os.environ.get('GEMINI_MODEL', 'gemini-1.5-flash')
+    """Evaluates answer using Google Gemini API with Google Search grounding & case-insensitive semantic grading."""
+    model = os.environ.get('GEMINI_MODEL', 'gemini-2.0-flash')
     url = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}'
 
     prompt = (
         "You are an experienced, fair, consistent university examiner grading a theory exam answer.\n"
-        "Evaluate the student's COMPLETE answer semantically, NOT just by exact keyword matching.\n"
+        "Evaluate the student's COMPLETE answer semantically, NOT by exact keyword matching.\n"
         "Rules:\n"
+        "- Completely IGNORE letter casing (UPPERCASE, lowercase, MixedCase are all treated identically).\n"
+        "- Use your own expert knowledge and Google Search / authoritative sources (official docs, MDN, Python, Java, Django, AWS, Wikipedia, textbooks) to verify technical accuracy even if Reference Answer is blank or brief.\n"
         "- Accept synonyms, paraphrasing, examples, and technically valid alternative explanations.\n"
         "- Award fair partial marks for partially correct answers.\n"
         "- Do NOT award extra marks simply for writing a longer answer.\n"
@@ -313,42 +379,62 @@ def _evaluate_with_gemini(
         '"incorrect_concepts": [string], "verification_sources": [string]}\n\n'
         f"Question: {question_text}\n"
         f"Maximum Marks: {max_marks}\n"
-        f"Reference Answer: {reference_answer or '(Not provided - evaluate using established technical knowledge)'}\n"
+        f"Reference Answer: {reference_answer or '(Not provided - derive reference answer from Google Search & authoritative technical sources)'}\n"
         f"Evaluation Keywords / Marking Criteria: {keywords_str or '(Not provided)'}\n"
         f"Student Answer: {student_answer}\n"
     )
 
-    try:
-        resp = requests.post(
-            url,
-            json={
-                'contents': [{'parts': [{'text': prompt}]}],
-                'generationConfig': {
-                    'temperature': 0.0,
-                    'responseMimeType': 'application/json',
-                },
+    payloads = [
+        {
+            'contents': [{'parts': [{'text': prompt}]}],
+            'tools': [{'google_search': {}}],
+            'generationConfig': {'temperature': 0.0},
+        },
+        {
+            'contents': [{'parts': [{'text': prompt}]}],
+            'generationConfig': {
+                'temperature': 0.0,
+                'responseMimeType': 'application/json',
             },
-            timeout=20,
-        )
-        if resp.status_code != 200:
-            return None
-        data = resp.json()
-        raw_text = data['candidates'][0]['content']['parts'][0]['text'].strip()
-        raw_text = re.sub(r'^```(?:json)?\s*|\s*```$', '', raw_text, flags=re.IGNORECASE).strip()
-        parsed = json.loads(raw_text)
-        marks = _round_marks(float(parsed.get('marks', 0)), max_marks)
-        return {
-            'marks': marks,
-            'max_marks': Decimal(str(max_marks)).quantize(Decimal('0.01')),
-            'engine': 'gemini',
-            'feedback': str(parsed.get('feedback', '')).strip(),
-            'matched_concepts': list(parsed.get('matched_concepts') or []),
-            'missing_concepts': list(parsed.get('missing_concepts') or []),
-            'incorrect_concepts': list(parsed.get('incorrect_concepts') or []),
-            'verification_sources': list(parsed.get('verification_sources') or _suggest_verification_sources(question_text, student_answer)),
-        }
-    except Exception:
-        return None
+        },
+    ]
+
+    for payload in payloads:
+        try:
+            resp = requests.post(url, json=payload, timeout=25)
+            if resp.status_code != 200:
+                continue
+            data = resp.json()
+            candidate = data['candidates'][0]
+            raw_text = candidate['content']['parts'][0]['text'].strip()
+            json_match = re.search(r'\{[\s\S]*\}', raw_text)
+            if not json_match:
+                continue
+            parsed = json.loads(json_match.group(0))
+            marks = _round_marks(float(parsed.get('marks', 0)), max_marks)
+
+            sources = list(parsed.get('verification_sources') or [])
+            grounding = candidate.get('groundingMetadata') or {}
+            for chunk in (grounding.get('groundingChunks') or []):
+                web_uri = ((chunk.get('web') or {}).get('uri') or '').strip()
+                if web_uri and web_uri not in sources:
+                    sources.append(web_uri)
+            if not sources:
+                sources = _suggest_verification_sources(question_text, student_answer)
+
+            return {
+                'marks': marks,
+                'max_marks': Decimal(str(max_marks)).quantize(Decimal('0.01')),
+                'engine': 'gemini+google_search' if 'tools' in payload else 'gemini',
+                'feedback': str(parsed.get('feedback', '')).strip(),
+                'matched_concepts': list(parsed.get('matched_concepts') or []),
+                'missing_concepts': list(parsed.get('missing_concepts') or []),
+                'incorrect_concepts': list(parsed.get('incorrect_concepts') or []),
+                'verification_sources': sources[:5],
+            }
+        except Exception:
+            continue
+    return None
 
 
 def _evaluate_with_openai(
@@ -432,14 +518,21 @@ def _evaluate_semantic_local(
     - Zero length bias (long irrelevant answers do not earn extra marks)
     """
     student_norm = _normalize(student_answer)
-    ref_norm = _normalize(reference_answer)
+    extra_sources: List[str] = []
+    effective_ref = (reference_answer or '').strip()
+    if not effective_ref:
+        web_ref, web_sources = _fetch_reference_knowledge(question_text)
+        if web_ref:
+            effective_ref = web_ref
+            extra_sources = web_sources
+    ref_norm = _normalize(effective_ref)
     q_norm = _normalize(question_text)
 
     student_tokens = _tokenize_content(student_answer)
     student_stems = {_stem(t) for t in student_tokens}
     student_groups = _get_synonym_group_ids(student_answer)
 
-    core_concepts = _extract_core_concepts(question_text, reference_answer, keywords_str)
+    core_concepts = _extract_core_concepts(question_text, effective_ref, keywords_str)
 
     # Check if student just copied the question text with no actual answer
     q_tokens = set(_tokenize_content(question_text))
@@ -544,7 +637,7 @@ def _evaluate_semantic_local(
         'matched_concepts': matched[:8],
         'missing_concepts': missing[:8],
         'incorrect_concepts': incorrect_notes,
-        'verification_sources': _suggest_verification_sources(question_text, student_answer),
+        'verification_sources': extra_sources or _suggest_verification_sources(question_text, student_answer),
     }
 
 

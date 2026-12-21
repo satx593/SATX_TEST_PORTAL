@@ -121,6 +121,8 @@ DATABASES = {
         'PORT': DB_PORT,
     }
 }
+
+
 # Password validation
 AUTH_PASSWORD_VALIDATORS = [
     {
@@ -155,6 +157,8 @@ STATIC_URL = '/static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
+
+GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
 
 # Cloudinary media storage
 CLOUDINARY_STORAGE = {
