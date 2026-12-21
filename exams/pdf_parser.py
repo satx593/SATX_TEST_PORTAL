@@ -70,7 +70,7 @@ def extract_questions_from_pdf(pdf_path):
             q_obj['question_type'] = 'THEORY'
             q_obj['marks'] = q_obj.get('marks') or 5
             if not q_obj.get('keywords'):
-                src = q_obj.get('theory_answer') or q_obj.get('text')
+                src = f"{q_obj.get('text', '')} {q_obj.get('theory_answer', '')}".strip()
                 q_obj['keywords'] = _auto_keywords(src)
         return q_obj
 

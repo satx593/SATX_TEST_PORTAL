@@ -113,11 +113,10 @@
         </div>
 
         <div class="d-flex align-items-center gap-2 flex-wrap justify-content-center">
-            <button type="button" class="btn btn-sm btn-light border" id="prevBtn" onclick="prevQuestion()">
+            <button type="button" class="btn btn-sm btn-light border" id="prevBtn" onclick="prevQuestion()" title="Previous Question">
                 <i class="bi bi-chevron-left"></i>
             </button>
-            <div class="d-flex align-items-center gap-1 flex-wrap" id="questionNumberStrip"></div>
-            <button type="button" class="btn btn-sm btn-light border" onclick="nextQuestion()">
+            <button type="button" class="btn btn-sm btn-light border" onclick="nextQuestion()" title="Next Question">
                 <i class="bi bi-chevron-right"></i>
             </button>
             <button type="button" class="btn btn-sm btn-light border" id="paletteToggleBtn" onclick="document.getElementById('questionPaletteDrawer').classList.toggle('d-none')" title="Question Palette">
