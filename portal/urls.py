@@ -16,4 +16,6 @@ urlpatterns = [
     path('admin/leaderboard/export-pdf/', views.admin_export_results_pdf, name='admin_export_results_pdf'),
     path('admin/leaderboard/student-report/<int:result_id>/', views.admin_student_single_report, name='admin_student_single_report'),
     path('admin/leaderboard/toggle-answers/<int:result_id>/', views.admin_toggle_answers_approval, name='admin_toggle_answers_approval'),
+    path('admin/leaderboard/ai-reevaluate/<int:result_id>/', views.admin_ai_reevaluate, name='admin_ai_reevaluate'),
+    path('admin/leaderboard/ai-reevaluate/<int:result_id>/apply/', views.admin_ai_reevaluate_apply, name='admin_ai_reevaluate_apply'),
 ]

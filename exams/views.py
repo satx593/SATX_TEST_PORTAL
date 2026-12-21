@@ -1674,34 +1674,23 @@ def submit_exam(request, session_id):
                         wrong_count += 1
 
                 elif q.question_type == 'THEORY':
+                    from exams.ai_evaluator import evaluate_theory_answer
                     student_text = (student_ans.theory_answer or '').strip()
-                    if student_text and q.keywords:
-                        raw_keywords = [k.strip().lower() for k in q.keywords.split(',') if k.strip()]
-                        matched_kws = [kw for kw in raw_keywords if kw in student_text.lower()]
-                        if raw_keywords:
-                            ratio = Decimal(str(len(matched_kws))) / Decimal(str(len(raw_keywords)))
-                            marks_awarded = (ratio * Decimal(str(eq.marks))).quantize(Decimal('0.01'))
-                        else:
-                            marks_awarded = Decimal(str(eq.marks))
-
-                        student_ans.marks_obtained = marks_awarded
-                        student_ans.is_evaluated = True
-                        student_ans.save()
-                        total_score += marks_awarded
-                        if marks_awarded > 0:
-                            correct_count += 1
-                        else:
-                            wrong_count += 1
-                    elif student_text and not q.keywords:
-                        student_ans.marks_obtained = Decimal(str(eq.marks))
-                        student_ans.is_evaluated = True
-                        student_ans.save()
-                        total_score += Decimal(str(eq.marks))
+                    ai_result = evaluate_theory_answer(
+                        question_text=q.question_text,
+                        reference_answer=q.explanation or '',
+                        keywords_str=q.keywords or '',
+                        student_answer=student_text,
+                        max_marks=eq.marks,
+                    )
+                    marks_awarded = ai_result['marks']
+                    student_ans.marks_obtained = marks_awarded
+                    student_ans.is_evaluated = True
+                    student_ans.save()
+                    total_score += marks_awarded
+                    if marks_awarded > 0:
                         correct_count += 1
                     else:
-                        student_ans.marks_obtained = Decimal('0.0')
-                        student_ans.is_evaluated = True
-                        student_ans.save()
                         wrong_count += 1
 
                 elif q.question_type == 'PRACTICAL':

@@ -301,6 +301,9 @@
                                     <i class="bi {% if r.answers_approved %}bi-check-circle-fill{% else %}bi-shield-check{% endif %} me-1"></i>
                                     {% if r.answers_approved %}Answers Approved{% else %}Approve Answers{% endif %}
                                 </a>
+                                <a href="{% url 'admin_ai_reevaluate' r.id %}" class="btn btn-sm btn-outline-warning text-dark" title="AI Semantic Re-Evaluation (Review & Approve Revised Marks)">
+                                    <i class="bi bi-stars me-1"></i>AI Re-Eval
+                                </a>
                                 <a href="{% url 'admin_student_single_report' r.id %}" class="btn btn-sm btn-outline-primary" target="_blank" title="View & Print Official Marksheet">
                                     <i class="bi bi-file-earmark-person me-1"></i>Marksheet
                                 </a>

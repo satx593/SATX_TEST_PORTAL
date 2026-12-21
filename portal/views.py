@@ -1213,3 +1213,182 @@ def admin_toggle_answers_approval(request, result_id):
     return redirect('admin_leaderboard')
 
 
+@login_required
+def admin_ai_reevaluate(request, result_id):
+    """
+    Re-evaluates previously submitted theory answers independently using AI semantic evaluation.
+    Does NOT overwrite existing marks automatically — displays side-by-side comparison for examiner review.
+    """
+    from decimal import Decimal
+    from exams.models import ExamQuestion
+    from exams.ai_evaluator import evaluate_theory_answer, compare_reevaluation
+
+    if not (request.user.role in ('ADMIN', 'SUPER_ADMIN', 'TRAINER') or request.user.is_superuser):
+        messages.error(request, "Permission denied.")
+        return redirect('dashboard_redirect')
+
+    result = get_object_or_404(
+        Result.objects.select_related('exam', 'exam__course', 'student', 'student__student_profile', 'session'),
+        id=result_id
+    )
+    if request.user.is_trainer:
+        handled_courses = request.user.get_handled_courses()
+        course_match = result.exam.course in handled_courses
+        student_course_match = (
+            getattr(result.student, 'student_profile', None) and
+            result.student.student_profile.course in handled_courses
+        )
+        if not course_match and not student_course_match:
+            messages.error(request, "Permission Denied: You do not handle the course for this student result.")
+            return redirect('admin_leaderboard')
+
+    comparisons = []
+    previous_theory_total = Decimal('0.00')
+    recommended_theory_total = Decimal('0.00')
+    non_theory_total = Decimal('0.00')
+
+    if result.session:
+        eq_map = {
+            eq.question_id: eq
+            for eq in ExamQuestion.objects.filter(exam=result.exam).select_related('question')
+        }
+        answers = StudentAnswer.objects.filter(session=result.session).select_related('question').order_by('question__id')
+        for ans in answers:
+            q = ans.question
+            eq = eq_map.get(q.id)
+            max_m = Decimal(str(eq.marks if eq else (q.marks or 1)))
+            if q.question_type == 'THEORY':
+                prev_m = Decimal(str(ans.marks_obtained or 0))
+                ai_eval = evaluate_theory_answer(
+                    question_text=q.question_text,
+                    reference_answer=q.explanation or '',
+                    keywords_str=q.keywords or '',
+                    student_answer=ans.theory_answer or '',
+                    max_marks=max_m,
+                )
+                comp = compare_reevaluation(
+                    previous_marks=prev_m,
+                    previous_feedback='Legacy evaluation (stored before AI re-evaluation)',
+                    new_eval=ai_eval,
+                )
+                comp['answer_id'] = ans.id
+                comp['question'] = q
+                comp['student_answer'] = ans.theory_answer or ''
+                comparisons.append(comp)
+                previous_theory_total += prev_m
+                recommended_theory_total += comp['recommended_marks']
+            else:
+                non_theory_total += Decimal(str(ans.marks_obtained or 0))
+
+    projected_total = (non_theory_total + recommended_theory_total).quantize(Decimal('0.01'))
+    total_marks = Decimal(str(result.exam.total_marks or 100))
+    _, projected_grade, _, projected_pct = Result.compute_pass_and_grade(
+        projected_total, total_marks, result.exam.pass_marks or 0
+    )
+
+    return render(request, 'admin_portal/ai_reevaluation.html', {
+        'result': result,
+        'comparisons': comparisons,
+        'previous_theory_total': previous_theory_total,
+        'recommended_theory_total': recommended_theory_total,
+        'non_theory_total': non_theory_total,
+        'projected_total': projected_total,
+        'projected_pct': projected_pct,
+        'projected_grade': projected_grade,
+    })
+
+
+@login_required
+def admin_ai_reevaluate_apply(request, result_id):
+    """
+    Applies examiner-reviewed and approved marks from AI Re-Evaluation,
+    while preserving the previous evaluation history inside trainer_feedback.
+    """
+    from decimal import Decimal
+    from django.db import transaction
+
+    if request.method != 'POST':
+        return redirect('admin_ai_reevaluate', result_id=result_id)
+
+    if not (request.user.role in ('ADMIN', 'SUPER_ADMIN', 'TRAINER') or request.user.is_superuser):
+        messages.error(request, "Permission denied.")
+        return redirect('dashboard_redirect')
+
+    result = get_object_or_404(
+        Result.objects.select_related('exam', 'student', 'session'),
+        id=result_id
+    )
+    if request.user.is_trainer:
+        handled_courses = request.user.get_handled_courses()
+        course_match = result.exam.course in handled_courses
+        student_course_match = (
+            getattr(result.student, 'student_profile', None) and
+            result.student.student_profile.course in handled_courses
+        )
+        if not course_match and not student_course_match:
+            messages.error(request, "Permission Denied: You do not handle the course for this student result.")
+            return redirect('admin_leaderboard')
+
+    if not result.session:
+        messages.error(request, "No examination session attached to this result.")
+        return redirect('admin_leaderboard')
+
+    old_score = result.score
+    old_grade = result.grade or result.get_grade()
+    revised_items = []
+
+    with transaction.atomic():
+        answers = StudentAnswer.objects.filter(session=result.session).select_related('question')
+        new_total = Decimal('0.00')
+        correct_count = 0
+        wrong_count = 0
+
+        for ans in answers:
+            if ans.question.question_type == 'THEORY':
+                field_name = f'revised_marks_{ans.id}'
+                if field_name in request.POST:
+                    try:
+                        val = Decimal(str(request.POST.get(field_name, '0')).strip() or '0')
+                    except Exception:
+                        val = Decimal(str(ans.marks_obtained or 0))
+                    max_m = Decimal(str(ans.question.marks or 1))
+                    val = max(Decimal('0.00'), min(max_m, val)).quantize(Decimal('0.01'))
+                    if val != Decimal(str(ans.marks_obtained or 0)).quantize(Decimal('0.01')):
+                        revised_items.append(f"Q{ans.question_id}: {ans.marks_obtained} -> {val}")
+                    ans.marks_obtained = val
+                    ans.is_evaluated = True
+                    ans.save()
+            new_total += Decimal(str(ans.marks_obtained or 0))
+            if Decimal(str(ans.marks_obtained or 0)) > 0:
+                correct_count += 1
+            else:
+                wrong_count += 1
+
+        result.score = new_total.quantize(Decimal('0.01'))
+        result.correct_answers = correct_count
+        result.wrong_answers = wrong_count
+        result.sync_pass_and_grade(save=False)
+
+        history_note = (
+            f"[AI Re-Eval approved by {request.user.get_full_name() or request.user.username} on "
+            f"{timezone.now().strftime('%d %b %Y %H:%M')}] "
+            f"Previous: {old_score} ({old_grade}) -> Revised: {result.score} ({result.grade})"
+        )
+        if revised_items:
+            history_note += " | " + ", ".join(revised_items[:8])
+
+        if result.trainer_feedback:
+            result.trainer_feedback = f"{result.trainer_feedback}\n{history_note}"
+        else:
+            result.trainer_feedback = history_note
+        result.save()
+
+    messages.success(
+        request,
+        f"Revised marks approved & saved for {result.student.get_full_name() or result.student.username}: "
+        f"{old_score} ({old_grade}) → {result.score} ({result.grade}). Previous history preserved."
+    )
+    return redirect('admin_ai_reevaluate', result_id=result.id)
+
+
+

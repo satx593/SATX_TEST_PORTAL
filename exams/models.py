@@ -324,7 +324,9 @@ class Result(models.Model):
             grade = 'F'
         else:
             is_passed = True
-            if pct >= 90:
+            if pct >= 100:
+                grade = 'O'
+            elif pct >= 90:
                 grade = 'A+'
             elif pct >= 80:
                 grade = 'A'
