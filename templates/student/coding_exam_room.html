@@ -920,7 +920,7 @@ function showCamWarning(type, msg) {
     const now = Date.now();
     if (camDetail) camDetail.innerText = msg;
     if (camBanner) camBanner.style.display = 'block';
-    if (now - lastCamWarn > 5000) {
+    if (now - lastCamWarn > 3000) {
         lastCamWarn = now;
         logProctoring(type, msg);
     }
@@ -964,16 +964,16 @@ if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
                 const avgBright = bright / total;
                 const skinRatio = centerTotal > 0 ? (skin / centerTotal) : 0;
 
-                if (avgBright < 8 || skinRatio < 0.005) {
+                if (avgBright < 12 || skinRatio < 0.03) {
                     absentStreak++;
-                    if (absentStreak >= 3) {
-                        showCamWarning('FACE_ABSENT', 'Please stay in front of your camera.');
+                    if (absentStreak >= 2) {
+                        showCamWarning('FACE_ABSENT', 'Please focus on camera! Stay in front of your camera.');
                     }
                 } else {
                     absentStreak = 0;
                     hideCamWarning();
                 }
-            }, 2500);
+            }, 1000);
         })
         .catch(() => {
             showCamWarning('WEBCAM_DISCONNECTED', 'Camera access denied or blocked! Please enable webcam.');

@@ -9,16 +9,21 @@
             <h3 class="fw-bold text-primary mb-1">Live Exam Monitoring &amp; AI Proctoring Alerts</h3>
             <p class="text-muted mb-0">Real-time candidate telemetry, integrity monitoring, and browser event logs.</p>
         </div>
-        <button type="button" class="btn btn-outline-primary" onclick="window.location.reload()">
-            <i class="bi bi-arrow-clockwise me-1"></i>Refresh Feed
-        </button>
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-2" id="livePulseBadge">
+                <i class="bi bi-circle-fill me-1" style="font-size: 0.55rem;"></i>Live (1s)
+            </span>
+            <button type="button" class="btn btn-outline-primary" onclick="refreshLiveMonitor()">
+                <i class="bi bi-arrow-clockwise me-1"></i>Refresh Feed
+            </button>
+        </div>
     </div>
 
     <!-- Active Sessions -->
     <div class="card card-pumo mb-4">
         <div class="card-header card-header-pumo d-flex justify-content-between align-items-center">
             <span><i class="bi bi-broadcast me-2 text-danger"></i>Active Student Exam Sessions</span>
-            <span class="badge bg-danger">{{ active_sessions.count }} In Progress</span>
+            <span class="badge bg-danger" id="activeSessionsCount">{{ active_sessions.count }} In Progress</span>
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
@@ -34,7 +39,7 @@
                             <th>IP Address</th>
                         </tr>
                     </thead>
-                    <tbody>
+                    <tbody id="activeSessionsBody">
                         {% for s in active_sessions %}
                         <tr>
                             <td class="fw-semibold">{{ s.student.get_full_name|default:s.student.username }}</td>
@@ -86,7 +91,7 @@
                             <th>Details</th>
                         </tr>
                     </thead>
-                    <tbody>
+                    <tbody id="proctoringAlertsBody">
                         {% for event in proctoring_alerts %}
                         <tr>
                             <td><small class="text-muted">{{ event.timestamp|date:"H:i:s" }}</small></td>
@@ -115,4 +120,33 @@
         </div>
     </div>
 </div>
+
+<script>
+(function() {
+    let isRefreshing = false;
+
+    window.refreshLiveMonitor = function() {
+        if (isRefreshing) return;
+        isRefreshing = true;
+        fetch(window.location.href, { headers: { 'X-Requested-With': 'XMLHttpRequest' }, cache: 'no-store' })
+            .then(resp => resp.ok ? resp.text() : null)
+            .then(html => {
+                if (!html) return;
+                const doc = new DOMParser().parseFromString(html, 'text/html');
+                ['activeSessionsCount', 'activeSessionsBody', 'proctoringAlertsBody'].forEach(id => {
+                    const nextEl = doc.getElementById(id);
+                    const currEl = document.getElementById(id);
+                    if (nextEl && currEl && currEl.innerHTML !== nextEl.innerHTML) {
+                        currEl.innerHTML = nextEl.innerHTML;
+                    }
+                });
+            })
+            .catch(() => {})
+            .finally(() => { isRefreshing = false; });
+    };
+
+    // Update live monitoring feed every 1 second
+    setInterval(window.refreshLiveMonitor, 1000);
+})();
+</script>
 {% endblock %}

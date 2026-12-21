@@ -1295,7 +1295,7 @@
                 : `<span class="text-danger fw-bold"><i class="bi bi-exclamation-triangle-fill me-1"></i>Please Focus on Camera</span>`;
         }
 
-        if (now - lastCamWarningTime > 5000) {
+        if (now - lastCamWarningTime > 3000) {
             lastCamWarningTime = now;
             playWarningBeep();
             logProctoringEvent(type, message);
@@ -1391,20 +1391,20 @@
                     const diffRatio = pixelDiff / totalPixels;
                     prevData = new Uint8ClampedArray(imgData);
 
-                    if (avgBrightness < 8) {
+                    if (avgBrightness < 12) {
                         absentStreak++;
                         multiFaceStreak = 0;
                         objectStreak = 0;
-                        if (absentStreak >= 3) {
+                        if (absentStreak >= 2) {
                             showCameraFocusWarning('FACE_ABSENT', 'Please focus on camera! Camera appears covered or too dark.');
                             hideObjectWarning();
                         }
-                    } else if (centerSkinRatio < 0.005) {
-                        // Face truly absent from center frame — only warn after 3 consecutive misses (~7.5s)
+                    } else if (centerSkinRatio < 0.03) {
+                        // Candidate face absent from center frame — warn after 2 consecutive checks (~2s)
                         absentStreak++;
                         multiFaceStreak = 0;
-                        if (absentStreak >= 3) {
-                            showCameraFocusWarning('FACE_ABSENT', 'Please stay in front of your camera.');
+                        if (absentStreak >= 2) {
+                            showCameraFocusWarning('FACE_ABSENT', 'Please focus on camera! Stay in front of your camera.');
                             hideObjectWarning();
                         }
                     } else {
@@ -1446,8 +1446,13 @@
                                 }
                                 return;
                             } else {
-                                // Native detector saw 0 faces (could be slight tilt); verify via YCbCr heuristic + streak
-                                analyzePresenceHeuristic();
+                                // Native detector saw 0 faces — warn directly after 2 consecutive misses (~2s)
+                                absentStreak++;
+                                multiFaceStreak = 0;
+                                if (absentStreak >= 2) {
+                                    showCameraFocusWarning('FACE_ABSENT', 'Please focus on camera! Stay in front of your camera.');
+                                    hideObjectWarning();
+                                }
                                 return;
                             }
                         } catch (e) {
@@ -1456,7 +1461,7 @@
                     }
 
                     analyzePresenceHeuristic();
-                }, 2500);
+                }, 1000);
             })
             .catch(err => {
                 showCameraFocusWarning('WEBCAM_DISCONNECTED', 'Camera access blocked! Please enable your webcam.');
