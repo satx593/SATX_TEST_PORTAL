@@ -819,7 +819,7 @@ def create_exam(request):
     courses = request.user.get_handled_courses().filter(is_active=True)
     batches = request.user.get_handled_batches().filter(is_active=True)
     approved_questions = request.user.get_visible_questions().filter(is_approved=True).select_related('course', 'pdf_import').order_by('id')
-    visible_students = request.user.get_visible_students().select_related('student_profile', 'student_profile__course', 'student_profile__batch').order_by('first_name', 'username')
+    visible_students = request.user.get_visible_students().select_related('student_profile', 'student_profile__course', 'student_profile__batch').order_by('student_profile__reg_no', 'first_name', 'username')
 
     if request.method == 'POST':
         title = request.POST.get('title', '').strip()
@@ -944,7 +944,7 @@ def edit_exam(request, exam_id):
     courses = request.user.get_handled_courses().filter(is_active=True)
     batches = request.user.get_handled_batches().filter(is_active=True)
     approved_questions = request.user.get_visible_questions().filter(is_approved=True).select_related('course', 'pdf_import').order_by('id')
-    visible_students = request.user.get_visible_students().select_related('student_profile', 'student_profile__course', 'student_profile__batch').order_by('first_name', 'username')
+    visible_students = request.user.get_visible_students().select_related('student_profile', 'student_profile__course', 'student_profile__batch').order_by('student_profile__reg_no', 'first_name', 'username')
     # IDs of questions and students already in this exam
     selected_q_ids = set(ExamQuestion.objects.filter(exam=exam).values_list('question_id', flat=True))
     assigned_student_ids = set(ExamAssignment.objects.filter(exam=exam).values_list('student_id', flat=True))
@@ -1224,7 +1224,7 @@ def take_exam(request, exam_id):
             random.Random(session.id).shuffle(coding_questions_data)
 
         first_q = coding_questions_data[0]
-        eq = coding_qs[0]
+        eq = next((item for item in coding_qs if item.question.id == first_q['id']), coding_qs[0])
         q = eq.question
 
         return render(request, 'student/coding_exam_room.html', {

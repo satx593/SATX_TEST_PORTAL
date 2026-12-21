@@ -503,12 +503,12 @@ def admin_batches(request):
         courses = request.user.get_handled_courses().filter(is_active=True).prefetch_related('trainers')
         batches = request.user.get_handled_batches().select_related('course', 'trainer').prefetch_related('trainers').annotate(students_count=Count('students')).order_by('-created_at')
         trainers = User.objects.filter(role='TRAINER', is_active=True).select_related('trainer_profile').order_by('first_name', 'username')
-        visible_students = request.user.get_visible_students().select_related('student_profile', 'student_profile__course', 'student_profile__batch').order_by('first_name', 'username')
+        visible_students = request.user.get_visible_students().select_related('student_profile', 'student_profile__course', 'student_profile__batch').order_by('student_profile__reg_no', 'first_name', 'username')
     else:
         courses = Course.objects.filter(is_active=True).prefetch_related('trainers')
         batches = Batch.objects.select_related('course', 'trainer').prefetch_related('trainers').annotate(students_count=Count('students')).order_by('-created_at')
         trainers = User.objects.filter(role='TRAINER', is_active=True).select_related('trainer_profile').order_by('first_name', 'username')
-        visible_students = User.objects.filter(role='STUDENT').select_related('student_profile', 'student_profile__course', 'student_profile__batch').order_by('first_name', 'username')
+        visible_students = User.objects.filter(role='STUDENT').select_related('student_profile', 'student_profile__course', 'student_profile__batch').order_by('student_profile__reg_no', 'first_name', 'username')
 
     if request.method == 'POST':
         action = request.POST.get('action', 'create')

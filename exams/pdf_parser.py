@@ -21,8 +21,8 @@ def extract_questions_from_pdf(pdf_path):
     if not full_text.strip():
         return [], "No readable text found in PDF. Scanned document might require OCR."
 
-    # Normalize lines
-    lines = [line.strip() for line in full_text.splitlines() if line.strip()]
+    # Preserve leading indentation for multi-line / "find the output" code snippets
+    raw_lines = [line.rstrip() for line in full_text.splitlines() if line.strip()]
 
     # Pattern to match questions like:
     # 1. Question text here? / Q1. ... / Q.1 ... / Question 1: ... / 1) ...
@@ -76,7 +76,8 @@ def extract_questions_from_pdf(pdf_path):
 
     current_q = None
 
-    for line in lines:
+    for raw_line in raw_lines:
+        line = raw_line.lstrip()
         kw_match = kw_pattern.match(line)
         ans_match = ans_pattern.match(line)
         theory_ans_match = theory_ans_pattern.match(line)
@@ -143,7 +144,7 @@ def extract_questions_from_pdf(pdf_path):
                 if current_q.get('theory_answer'):
                     current_q['theory_answer'] = (current_q['theory_answer'] + " " + line).strip()
                 else:
-                    current_q['text'] = (current_q['text'] + " " + line).strip()
+                    current_q['text'] = (current_q['text'] + "\n" + raw_line).rstrip()
             else:
                 last_opt = sorted(current_q['options'].keys())[-1]
                 current_q['options'][last_opt] = (current_q['options'][last_opt] + " " + line).strip()

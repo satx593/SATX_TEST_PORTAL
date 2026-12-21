@@ -3,128 +3,206 @@
 {% block title %}Examination Room - {{ exam.title }}{% endblock %}
 
 {% block content %}
-<div class="container-fluid px-lg-4 py-3" id="examContainer">
-    <!-- Exam Room Top Header -->
-    <div class="card card-pumo mb-3 border-primary shadow-sm">
-        <div class="card-body py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <div>
-                <h5 class="fw-bold text-primary mb-0"><i class="bi bi-mortarboard-fill me-2"></i>{{ exam.title }}</h5>
-                <small class="text-muted">
-                    Candidate: <strong>{{ user.get_full_name|default:user.username }}</strong> &bull; 
-                    Total Questions: <span id="totalQuestionsCount">{{ questions_count }}</span>
-                </small>
+<style>
+    .satx-topbar {
+        position: sticky;
+        top: 0;
+        z-index: 1030;
+        background: #0c2a4d;
+        color: #ffffff;
+        padding: 10px 20px;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+    }
+    .satx-subbar {
+        position: sticky;
+        top: 56px;
+        z-index: 1020;
+        background: #ffffff;
+        border-bottom: 1px solid #dbe2ea;
+        padding: 8px 20px;
+    }
+    .satx-qpill {
+        min-width: 32px;
+        height: 32px;
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #1e293b;
+        border-radius: 4px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+    }
+    .satx-qpill.active {
+        border-color: #1d4ed8;
+        color: #1d4ed8;
+        box-shadow: inset 0 -2px 0 #1d4ed8;
+        background: #eff6ff;
+    }
+    .satx-qpill.answered {
+        background: #dcfce7;
+        border-color: #16a34a;
+        color: #166534;
+    }
+    .satx-qpill.revisit {
+        background: #fef9c3;
+        border-color: #ca8a04;
+        color: #854d0e;
+    }
+    .satx-split-pane {
+        min-height: calc(100vh - 150px);
+        background: #ffffff;
+        border: 1px solid #dbe2ea;
+        border-radius: 6px;
+    }
+    .satx-question-text {
+        white-space: pre-wrap;
+        font-family: inherit;
+        font-size: 1rem;
+        line-height: 1.6;
+        color: #1e293b;
+    }
+</style>
+
+<div class="container-fluid px-0" id="examContainer">
+    <!-- Fixed Sticky SATX Top Bar -->
+    <div class="satx-topbar d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="d-flex align-items-center gap-3">
+            <span class="fw-bold fs-5 tracking-tight" style="letter-spacing: 0.5px;">
+                <i class="bi bi-shield-check text-info me-1"></i>SATX
+            </span>
+            <div class="vr bg-light opacity-25 d-none d-sm-block" style="height: 24px;"></div>
+            <div class="small">
+                <div class="fw-semibold text-white">{{ user.get_full_name|default:user.username }}</div>
+                <div class="text-white-50" style="font-size: 0.78rem;">
+                    {{ exam.title }} &bull; Total: <span id="totalQuestionsCount">{{ questions_count }}</span>
+                    &bull; <span id="autoSaveIndicator"><i class="bi bi-cloud-check text-info me-1"></i>Saved</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="d-flex align-items-center gap-2 gap-md-3">
+            <span class="badge px-2 py-1" id="warningBadge" style="background-color: #10b981; color: white;">
+                <i class="bi bi-shield-exclamation me-1"></i>Warnings: <span id="warningCounter">0</span> / 2
+            </span>
+
+            <div class="d-flex align-items-center gap-1 fw-semibold" style="font-size: 0.95rem;">
+                <i class="bi bi-clock text-info"></i>
+                <span class="text-white-50 small">Test Time:</span>
+                <span id="timerDisplay" class="font-monospace">--:--</span>
             </div>
 
-            <!-- Warning Badge, Timer & Submit -->
-            <div class="d-flex align-items-center gap-2 gap-md-3">
-                <!-- Warnings Counter Badge (Max 3) -->
-                <span class="badge px-3 py-2 fs-6 shadow-sm" id="warningBadge" style="background-color: #10b981; color: white;">
-                    <i class="bi bi-shield-exclamation me-1"></i>Warnings: <span id="warningCounter">0</span> / 2
-                </span>
+            <button type="button" class="btn btn-sm btn-outline-light border-0" onclick="document.documentElement.requestFullscreen?.()" title="Fullscreen">
+                <i class="bi bi-arrows-fullscreen"></i>
+            </button>
 
-                <span class="badge bg-light text-muted border d-none d-sm-inline" id="autoSaveIndicator">
-                    <i class="bi bi-cloud-check text-success me-1"></i>Saved
-                </span>
+            <button type="button" class="btn btn-sm btn-danger fw-semibold px-3" onclick="confirmSubmit()">
+                Finish Test
+            </button>
+        </div>
+    </div>
 
-                <div class="exam-timer">
-                    <i class="bi bi-stopwatch text-danger"></i>
-                    <span id="timerDisplay">--:--</span>
+    <!-- Sticky Sub-Header Navigation Bar -->
+    <div class="satx-subbar d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge bg-light text-dark border px-3 py-2 fw-semibold">
+                1. {{ exam.exam_type|default:"Assessment" }}
+            </span>
+        </div>
+
+        <div class="d-flex align-items-center gap-2 flex-wrap justify-content-center">
+            <button type="button" class="btn btn-sm btn-light border" id="prevBtn" onclick="prevQuestion()">
+                <i class="bi bi-chevron-left"></i>
+            </button>
+            <div class="d-flex align-items-center gap-1 flex-wrap" id="questionNumberStrip"></div>
+            <button type="button" class="btn btn-sm btn-light border" onclick="nextQuestion()">
+                <i class="bi bi-chevron-right"></i>
+            </button>
+            <button type="button" class="btn btn-sm btn-light border" id="paletteToggleBtn" onclick="document.getElementById('questionPaletteDrawer').classList.toggle('d-none')" title="Question Palette">
+                <i class="bi bi-grid-3x3-gap-fill"></i>
+            </button>
+            <span class="badge bg-light text-secondary border ms-1" id="attemptedCountBadge">Attempted: 0/{{ questions_count }}</span>
+        </div>
+
+        <div>
+            <button type="button" class="btn btn-sm btn-outline-primary px-3 fw-semibold" id="nextBtn" onclick="nextQuestion()">
+                Next <i class="bi bi-arrow-right ms-1"></i>
+            </button>
+            <button type="button" class="btn btn-sm btn-success px-3 fw-semibold d-none" id="finishBtn" onclick="confirmSubmit()">
+                Finish &amp; Submit <i class="bi bi-check-lg ms-1"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- Collapsible Question Palette Drawer -->
+    <div id="questionPaletteDrawer" class="d-none bg-white border-bottom shadow-sm px-4 py-3">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <strong class="small text-uppercase text-muted">Question Palette</strong>
+            <div class="d-flex gap-3 small text-muted">
+                <span><span class="badge bg-success">&nbsp;</span> Answered</span>
+                <span><span class="badge bg-warning text-dark">&nbsp;</span> Revisit</span>
+                <span><span class="badge bg-light text-dark border">&nbsp;</span> Unanswered</span>
+            </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2" id="questionPalette"></div>
+    </div>
+
+    <!-- 2-Column Split Workspace -->
+    <div class="container-fluid px-3 py-3">
+        <div class="row g-0 satx-split-pane overflow-hidden">
+            <!-- Left Column: Question Text -->
+            <div class="col-lg-6 p-4 border-end d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="fw-bold text-primary" id="questionNumberLabel">Question 1</span>
+                        <span class="badge bg-light text-dark border" id="questionMarksLabel">1 Mark</span>
+                        <span class="badge bg-light text-secondary border" id="questionTypeLabel">MCQ</span>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-warning text-dark" id="revisitToggleBtn" onclick="toggleRevisitCurrent()">
+                        <i class="bi bi-bookmark me-1"></i>Revisit Later
+                    </button>
                 </div>
 
-                <button type="button" class="btn btn-danger px-3 shadow-sm" onclick="confirmSubmit()">
-                    <i class="bi bi-check2-circle me-1"></i>Finish &amp; Submit
-                </button>
+                <div class="flex-grow-1">
+                    <div id="questionTextDisplay" class="satx-question-text">Loading question...</div>
+                </div>
+            </div>
+
+            <!-- Right Column: Options / Theory Answer -->
+            <div class="col-lg-6 p-4 d-flex flex-column bg-light bg-opacity-25">
+                <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                    <span class="fw-bold text-dark">Select an option</span>
+                    <button type="button" class="btn btn-sm btn-link text-decoration-none text-secondary p-0" onclick="clearCurrentAnswer()">
+                        <i class="bi bi-eraser me-1"></i>Clear Response
+                    </button>
+                </div>
+
+                <!-- MCQ Options Container -->
+                <div id="optionsContainer" class="d-flex flex-column gap-3"></div>
+
+                <!-- Theory Answer Container (shown for THEORY questions) -->
+                <div id="theoryAnswerContainer" class="d-none">
+                    <label class="form-label fw-semibold text-primary">
+                        <i class="bi bi-pencil-square me-1"></i>Write Your Answer (or use Voice Dictation):
+                    </label>
+                    <textarea id="theoryAnswerInput" class="form-control mb-2" rows="7" placeholder="Type your detailed answer here..." oninput="handleTheoryInput()"></textarea>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-danger" id="voiceRecordBtn" onclick="toggleVoiceRecording()">
+                            <i class="bi bi-mic-fill me-1"></i>Record Voice Answer
+                        </button>
+                        <span class="badge bg-danger d-none" id="voiceRecordingStatus">Recording... 00:00</span>
+                        <small class="text-muted ms-auto" id="theoryWordCount">0 words</small>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
 
-    <!-- Main Exam Workspace -->
-    <div class="row g-3">
-        <!-- Left Column: Question Area -->
-        <div class="col-lg-9">
-            <div class="card card-pumo h-100 shadow-sm" style="min-height: 520px;">
-                <div class="card-header card-header-pumo d-flex justify-content-between align-items-center">
-                    <span class="fw-bold text-primary fs-6" id="questionNumberHeader">Question 1</span>
-                    <div>
-                        <span class="badge bg-light text-primary border me-2" id="questionMarksBadge">1 Mark</span>
-                        <button type="button" class="btn btn-sm btn-outline-warning" id="markReviewBtn" onclick="toggleReview()">
-                            <i class="bi bi-flag me-1"></i>Mark for Review
-                        </button>
-                    </div>
-                </div>
-
-                <div class="card-body p-4 d-flex flex-column justify-content-between">
-                    <div>
-                        <!-- Question Text -->
-                        <h5 class="fw-semibold text-dark mb-4" id="questionTextDisplay">Loading question...</h5>
-
-                        <!-- Options Container -->
-                        <div id="optionsContainer" class="d-flex flex-column gap-3 mb-4">
-                            <!-- Populated dynamically via JS -->
-                        </div>
-                    </div>
-
-                    <!-- Navigation Footer -->
-                    <div class="d-flex justify-content-between align-items-center pt-3 border-top mt-4">
-                        <button type="button" class="btn btn-outline-secondary px-4" id="prevBtn" onclick="prevQuestion()">
-                            <i class="bi bi-chevron-left me-1"></i>Previous
-                        </button>
-                        <button type="button" class="btn btn-outline-danger btn-sm" onclick="clearAnswer()">
-                            <i class="bi bi-eraser me-1"></i>Clear Selection
-                        </button>
-                        <button type="button" class="btn btn-pumo px-4" id="nextBtn" onclick="nextQuestion()">
-                            Next<i class="bi bi-chevron-right ms-1"></i>
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Right Column: AI Proctoring & Palette -->
-        <div class="col-lg-3">
-            <!-- AI Webcam Stream Box -->
-            <div class="card card-pumo mb-3 text-center p-2">
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                    <small class="text-uppercase fw-bold text-danger" style="font-size: 0.72rem;">
-                        <i class="bi bi-record-circle-fill me-1"></i>AI Proctor Active
-                    </small>
-                    <span class="badge bg-success-subtle text-success small" style="font-size: 0.65rem;">Monitoring</span>
-                </div>
-                <video id="proctorWebcam" autoplay playsinline muted class="webcam-preview mx-auto shadow-sm" style="width: 100%; height: 130px;"></video>
-                <div id="proctorAlertMsg" class="small text-muted mt-1" style="font-size: 0.75rem;">Normal conditions detected</div>
-            </div>
-
-            <!-- Question Palette -->
-            <div class="card card-pumo shadow-sm">
-                <div class="card-header card-header-pumo py-2">
-                    <small class="fw-bold text-uppercase text-secondary">Question Palette</small>
-                </div>
-                <div class="card-body p-3">
-                    <div id="questionPalette" class="d-flex flex-wrap mb-3">
-                        <!-- Palette buttons populated by JS -->
-                    </div>
-
-                    <hr class="my-2">
-                    <div class="d-flex flex-column gap-1 small text-muted" style="font-size: 0.75rem;">
-                        <div class="d-flex align-items-center gap-2">
-                            <span class="palette-btn palette-answered" style="width: 18px; height: 18px;"></span> Answered
-                        </div>
-                        <div class="d-flex align-items-center gap-2">
-                            <span class="palette-btn palette-unanswered" style="width: 18px; height: 18px;"></span> Unanswered
-                        </div>
-                        <div class="d-flex align-items-center gap-2">
-                            <span class="palette-btn palette-review" style="width: 18px; height: 18px;"></span> Marked for Review
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
+    <!-- Hidden AI Proctoring Webcam (active in background, invisible to student) -->
+    <video id="proctorWebcam" autoplay playsinline muted style="position:fixed;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;"></video>
 </div>
-
-<!-- ==========================================
-     PROCTORING & SECURITY MODALS
-     ========================================== -->
 
 <!-- 1. Fullscreen Required Modal (Overlay) -->
 <div id="fullscreenOverlayModal" style="display: none; position: fixed; inset: 0; background: rgba(10, 25, 47, 0.96); z-index: 99999; justify-content: center; align-items: center;">
@@ -1030,35 +1108,68 @@
         });
     }
 
-    // 8. Palette Rendering
+    // 8. Palette & Strip Rendering
     function renderPalette() {
         const palette = document.getElementById('questionPalette');
-        palette.innerHTML = '';
+        const strip = document.getElementById('questionNumberStrip');
+        const attemptedBadge = document.getElementById('attemptedCountBadge');
+        if (palette) palette.innerHTML = '';
+        if (strip) strip.innerHTML = '';
+
+        let attemptedCount = 0;
 
         questions.forEach((q, idx) => {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.innerText = idx + 1;
-
-            let statusClass = 'palette-unanswered';
             const hasAnswer = (q.type === 'THEORY')
                 ? !!(theoryAnswers[q.id] && theoryAnswers[q.id].trim())
                 : (q.type === 'CODING' ? !!((window.savedCode && window.savedCode[q.id]) || studentAnswers[q.id]) : !!studentAnswers[q.id]);
 
+            if (hasAnswer) attemptedCount++;
+
+            let statusClass = 'palette-unanswered';
+            let pillClass = 'satx-qpill';
+
             if (reviewStatus[q.id]) {
                 statusClass = 'palette-review';
+                pillClass += ' revisit';
             } else if (hasAnswer) {
                 statusClass = 'palette-answered';
+                pillClass += ' answered';
             }
 
             if (idx === currentIndex) {
                 statusClass += ' palette-current';
+                pillClass += ' active';
             }
 
-            btn.className = `palette-btn ${statusClass}`;
-            btn.onclick = () => renderQuestion(idx);
-            palette.appendChild(btn);
+            if (palette) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.innerText = idx + 1;
+                btn.className = `palette-btn ${statusClass}`;
+                btn.onclick = () => renderQuestion(idx);
+                palette.appendChild(btn);
+            }
+
+            if (strip) {
+                const pill = document.createElement('button');
+                pill.type = 'button';
+                pill.innerText = idx + 1;
+                pill.className = pillClass;
+                pill.onclick = () => renderQuestion(idx);
+                strip.appendChild(pill);
+            }
         });
+
+        if (attemptedBadge) {
+            attemptedBadge.textContent = `Attempted: ${attemptedCount}/${questions.length}`;
+        }
+    }
+
+    function toggleRevisitCurrent() {
+        const q = questions[currentIndex];
+        if (!q) return;
+        reviewStatus[q.id] = !reviewStatus[q.id];
+        renderPalette();
     }
 
     function prevQuestion() {
