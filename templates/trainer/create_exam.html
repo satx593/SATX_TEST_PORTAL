@@ -22,7 +22,7 @@
     </div>
     {% endif %}
 
-    <form method="POST">
+    <form method="POST" enctype="multipart/form-data">
         {% csrf_token %}
         <div class="row g-4">
             <!-- Left Column: Settings -->
@@ -129,8 +129,9 @@
                         <div class="row g-2 mb-3">
                             <div class="col-4">
                                 <label class="form-label small fw-semibold">Exam Type</label>
-                                <select name="exam_type" class="form-select">
+                                <select name="exam_type" id="examTypeSelect" class="form-select" onchange="toggleMcMcqPdfBox()">
                                     <option value="MCQ">MCQ</option>
+                                    <option value="MC_MCQ">MC MCQ (Medical Coding)</option>
                                     <option value="THEORY">Theory</option>
                                     <option value="CODING">Coding</option>
                                     <option value="PRACTICAL">Practical</option>
@@ -155,6 +156,23 @@
                                 <input type="datetime-local" class="form-control" name="end_time" required id="endTime">
                             </div>
                         </div>
+
+                        <div class="mb-3 p-3 rounded border border-primary-subtle bg-light" id="mcMcqPdfBox" style="display: none;">
+                            <label class="form-label small fw-bold text-primary mb-1">
+                                <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Reference PDF for MC MCQ (Medical Coding)
+                            </label>
+                            <input type="file" class="form-control form-control-sm" name="reference_pdf" accept=".pdf,application/pdf">
+                            <small class="text-muted d-block mt-1">Students will view and scroll this PDF on the left side while answering fill-in-the-blank questions on the right side.</small>
+                        </div>
+                        <script>
+                        function toggleMcMcqPdfBox() {
+                            const sel = document.getElementById('examTypeSelect');
+                            const box = document.getElementById('mcMcqPdfBox');
+                            if (sel && box) {
+                                box.style.display = (sel.value === 'MC_MCQ') ? 'block' : 'none';
+                            }
+                        }
+                        </script>
 
                         <!-- Shuffling & Proctoring Switches -->
                         <div class="form-check form-switch mb-2">

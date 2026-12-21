@@ -320,6 +320,41 @@ def question_bank(request):
             messages.success(request, f"Theory Question added to Question Bank ({course.code if course else 'General'}).")
             return redirect('question_bank')
 
+        elif action == 'create_mc_mcq':
+            q_text = request.POST.get('question_text', '').strip()
+            course_id = request.POST.get('course')
+            topic = request.POST.get('topic', 'Medical Coding').strip() or 'Medical Coding'
+            difficulty = request.POST.get('difficulty', 'MEDIUM')
+            marks = int(request.POST.get('marks', 1))
+            explanation = request.POST.get('explanation', '').strip()
+
+            course = None
+            if course_id:
+                course = handled_courses.filter(id=course_id).first()
+                if not course and not request.user.is_super_admin:
+                    messages.error(request, "Permission Denied: You cannot create questions for a course you do not handle.")
+                    return redirect('question_bank')
+            elif not request.user.is_super_admin:
+                if handled_courses.count() == 1:
+                    course = handled_courses.first()
+                else:
+                    messages.error(request, "Please select one of your assigned courses.")
+                    return redirect('question_bank')
+
+            Question.objects.create(
+                question_type='MC_MCQ',
+                course=course,
+                topic=topic,
+                difficulty=difficulty,
+                question_text=q_text,
+                marks=marks,
+                explanation=explanation,
+                created_by=request.user,
+                is_approved=True
+            )
+            messages.success(request, f"MC MCQ (Medical Coding) question added to Question Bank ({course.code if course else 'General'}).")
+            return redirect('question_bank')
+
         elif action == 'edit_question':
             q_id = request.POST.get('question_id')
             q = get_object_or_404(visible_questions, id=q_id)
@@ -869,7 +904,8 @@ def create_exam(request):
             created_by=request.user,
             is_proctored=is_proctored,
             shuffle_questions=shuffle_questions,
-            shuffle_options=False
+            shuffle_options=False,
+            reference_pdf=request.FILES.get('reference_pdf')
         )
         exam.courses.set(selected_courses)
 
@@ -912,12 +948,18 @@ def create_exam(request):
 def live_monitoring(request):
     """Trainer view of active sessions and proctoring telemetry isolated by handled courses."""
     visible_courses = request.user.get_handled_courses()
+    completed_session_ids = Result.objects.filter(session_id__isnull=False).values_list('session_id', flat=True)
+    base_active = ExamSession.objects.filter(
+        is_submitted=False,
+        end_time__isnull=True,
+    ).exclude(id__in=completed_session_ids)
+
     if request.user.is_super_admin:
-        active_sessions = ExamSession.objects.filter(is_submitted=False).select_related('exam', 'exam__course', 'student')
+        active_sessions = base_active.select_related('exam', 'exam__course', 'student')
         proctoring_alerts = ProctoringEvent.objects.select_related('session__student', 'session__exam', 'session__exam__course').order_by('-timestamp')[:50]
     else:
-        active_sessions = ExamSession.objects.filter(
-            is_submitted=False, exam__course__in=visible_courses
+        active_sessions = base_active.filter(
+            exam__course__in=visible_courses
         ).select_related('exam', 'exam__course', 'student')
         proctoring_alerts = ProctoringEvent.objects.filter(
             session__exam__course__in=visible_courses
@@ -1241,6 +1283,34 @@ def take_exam(request, exam_id):
             'hidden_input_json': json.dumps(first_q['hidden_inputs']),
             'hidden_output_json': json.dumps(first_q['hidden_outputs']),
             'saved_code': first_q['saved_code'],
+        })
+
+    # ── MC MCQ (MEDICAL CODING): Split PDF Viewer + Fill-in-the-Blank room ───
+    mc_mcq_qs = [eq for eq in exam_questions if eq.question.question_type == 'MC_MCQ']
+    if exam.exam_type == 'MC_MCQ' or (mc_mcq_qs and not coding_qs):
+        mc_questions_data = []
+        for eq_item in exam_questions:
+            q_item = eq_item.question
+            mc_questions_data.append({
+                'id': q_item.id,
+                'text': q_item.question_text,
+                'type': q_item.question_type,
+                'marks': eq_item.marks,
+                'saved_theory_answer': saved_theories.get(q_item.id, ''),
+            })
+
+        if exam.shuffle_questions:
+            random.Random(session.id).shuffle(mc_questions_data)
+
+        reference_pdf_url = exam.reference_pdf.url if exam.reference_pdf else ''
+        return render(request, 'student/mc_mcq_exam_room.html', {
+            'exam': exam,
+            'session': session,
+            'questions_data': mc_questions_data,
+            'questions_count': len(mc_questions_data),
+            'remaining_seconds': remaining_seconds,
+            'reference_pdf_url': reference_pdf_url,
+            'initial_tab_switches': session.tab_switch_count,
         })
 
     # ── MCQ / THEORY / PRACTICAL EXAM: standard exam room ──────────────────
@@ -1672,6 +1742,21 @@ def submit_exam(request, session_id):
                             wrong_count += 1
                     else:
                         wrong_count += 1
+
+                elif q.question_type == 'MC_MCQ':
+                    student_text = (student_ans.theory_answer or '').strip()
+                    expected_raw = (q.explanation or '').strip()
+                    accepted = [a.strip().lower() for a in expected_raw.split(',') if a.strip()]
+                    if student_text and accepted and student_text.lower() in accepted:
+                        marks_awarded = Decimal(str(eq.marks))
+                        correct_count += 1
+                    else:
+                        marks_awarded = Decimal('0.00')
+                        wrong_count += 1
+                    student_ans.marks_obtained = marks_awarded
+                    student_ans.is_evaluated = True
+                    student_ans.save()
+                    total_score += marks_awarded
 
                 elif q.question_type == 'THEORY':
                     from exams.ai_evaluator import evaluate_theory_answer

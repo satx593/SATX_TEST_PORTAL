@@ -17,6 +17,7 @@
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end shadow">
                     <li><a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#addMcqModal"><i class="bi bi-ui-checks me-2 text-primary"></i>Single Correct MCQ</a></li>
+                    <li><a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#addMcMcqModal"><i class="bi bi-file-earmark-medical me-2 text-danger"></i>MC MCQ (Medical Coding)</a></li>
                     <li><a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#addTheoryModal"><i class="bi bi-file-text me-2 text-info"></i>Theory Question</a></li>
                     <li><a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#addCodingModal"><i class="bi bi-code-slash me-2 text-success"></i>Coding Problem</a></li>
                     <li><a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#addPracticalModal"><i class="bi bi-tools me-2 text-warning"></i>Practical Task</a></li>
@@ -1090,4 +1091,66 @@ function removeDynamicTestCase(btn) {
     }
 }
 </script>
+
+<!-- Modal: Add MC MCQ (Medical Coding Fill-in-the-Blank) -->
+<div class="modal fade" id="addMcMcqModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content border-0 shadow-lg">
+            <form method="POST">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="create_mc_mcq">
+                <div class="modal-header text-white" style="background: #0c2a4d;">
+                    <h5 class="modal-title fw-bold text-white"><i class="bi bi-file-earmark-medical me-2"></i>Add MC MCQ (Medical Coding)</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="alert alert-info py-2 small mb-3">
+                        <i class="bi bi-info-circle me-1"></i>
+                        Students will see the <strong>Uploaded Reference PDF</strong> on the left side and type the answer in an empty text field on the right side.
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Question / Fill-in-the-Blank Prompt *</label>
+                        <textarea class="form-control" name="question_text" rows="3" placeholder="e.g. Refer to Page 2 of the PDF and enter the ICD-10-CM code for the primary diagnosis:" required></textarea>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Course</label>
+                            <select name="course" class="form-select form-select-sm">
+                                <option value="">-- General / No Course --</option>
+                                {% for c in courses %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold">Topic</label>
+                            <input type="text" class="form-control form-control-sm" name="topic" value="Medical Coding" placeholder="e.g. ICD-10, CPT, HCPCS">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-semibold">Difficulty</label>
+                            <select name="difficulty" class="form-select form-select-sm">
+                                <option value="EASY">Easy</option>
+                                <option value="MEDIUM" selected>Medium</option>
+                                <option value="HARD">Hard</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-semibold">Marks</label>
+                            <input type="number" class="form-control form-control-sm" name="marks" value="1" min="1" required>
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold">Correct / Reference Answer *</label>
+                        <input type="text" class="form-control" name="explanation" placeholder="e.g. J18.9 (separate multiple accepted answers with commas)" required>
+                        <small class="text-muted">Auto-evaluation compares the student's typed answer case-insensitively against this answer (comma-separated accepted values supported).</small>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary fw-semibold px-4">
+                        <i class="bi bi-check2-circle me-1"></i>Save MC MCQ Question
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
 {% endblock %}

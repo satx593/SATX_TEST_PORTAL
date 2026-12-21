@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ exam.title }} — SATX MC MCQ (Medical Coding)</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+        html, body {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            overflow: hidden;
+            background: #f1f5f9;
+            color: #1e293b;
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        }
+        /* Fixed Top Navigation Bar */
+        .mc-topbar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 60px;
+            background: #0c2a4d;
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 20px;
+            z-index: 1030;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+            gap: 12px;
+        }
+        .mc-brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+        }
+        .mc-logo {
+            height: 30px;
+            width: auto;
+            background: #ffffff;
+            border-radius: 5px;
+            padding: 2px 4px;
+            object-fit: contain;
+        }
+        .mc-company {
+            font-weight: 800;
+            font-size: 1.05rem;
+            letter-spacing: 0.5px;
+            color: #ffffff;
+        }
+        .mc-exam-title {
+            color: #e2e8f0;
+            font-size: 0.85rem;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 240px;
+        }
+        .mc-timer-box {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: #163b66;
+            border: 1px solid #335c8d;
+            border-radius: 6px;
+            padding: 5px 14px;
+            font-family: 'Consolas', monospace;
+            font-size: 1rem;
+            font-weight: 700;
+            color: #ffffff;
+        }
+        .mc-timer-box.warning { color: #fde047; border-color: #eab308; background: #422006; }
+        .mc-timer-box.critical { color: #fecaca; border-color: #ef4444; background: #450a0a; }
+        .mc-nav-controls {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .mc-ind-btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.35);
+            color: #ffffff;
+            border-radius: 5px;
+            min-width: 34px;
+            height: 34px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.15s ease;
+        }
+        .mc-ind-btn:hover:not(:disabled) {
+            background: #ffffff;
+            color: #0c2a4d;
+            border-color: #ffffff;
+        }
+        .mc-ind-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+        .mc-qnum-pill {
+            background: #eff6ff;
+            color: #0c2a4d;
+            border: 1px solid #93c5fd;
+            border-radius: 5px;
+            min-width: 40px;
+            height: 34px;
+            padding: 0 10px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            font-size: 0.9rem;
+        }
+        .mc-btn-next {
+            background: #2563eb;
+            border: 1px solid #1d4ed8;
+            color: #ffffff;
+            border-radius: 6px;
+            padding: 6px 14px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .mc-btn-next:hover {
+            background: #1d4ed8;
+            color: #ffffff;
+        }
+        .mc-btn-submit {
+            background: #dc2626;
+            border: 1px solid #b91c1c;
+            color: #ffffff;
+            border-radius: 6px;
+            padding: 6px 16px;
+            font-size: 0.85rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .mc-btn-submit:hover {
+            background: #b91c1c;
+            color: #ffffff;
+        }
+        /* Split Workspace */
+        .mc-workspace {
+            position: fixed;
+            top: 60px;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            display: flex;
+            overflow: hidden;
+        }
+        .mc-pdf-pane {
+            flex: 1 1 54%;
+            display: flex;
+            flex-direction: column;
+            background: #e2e8f0;
+            border-right: 2px solid #cbd5e1;
+            min-width: 0;
+        }
+        .mc-pane-header {
+            background: #ffffff;
+            border-bottom: 1px solid #cbd5e1;
+            padding: 8px 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 0.85rem;
+            font-weight: 700;
+            color: #0c2a4d;
+            flex-shrink: 0;
+        }
+        .mc-pdf-scroll {
+            flex: 1;
+            overflow: auto;
+            background: #cbd5e1;
+        }
+        .mc-pdf-frame {
+            width: 100%;
+            height: 100%;
+            border: 0;
+            display: block;
+            background: #ffffff;
+        }
+        .mc-qa-pane {
+            flex: 1 1 46%;
+            display: flex;
+            flex-direction: column;
+            background: #ffffff;
+            min-width: 0;
+        }
+        .mc-qa-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 28px 32px;
+        }
+        .mc-q-text {
+            white-space: pre-wrap;
+            font-size: 1.05rem;
+            line-height: 1.65;
+            color: #0f172a;
+            font-weight: 500;
+        }
+        .mc-answer-input {
+            border: 2px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 1rem;
+            padding: 12px 14px;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        .mc-answer-input:focus {
+            border-color: #2563eb;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+            outline: none;
+        }
+        .mc-qa-footer {
+            background: #f8fafc;
+            border-top: 1px solid #cbd5e1;
+            padding: 14px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-shrink: 0;
+        }
+        .mc-watermark {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            user-select: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1010;
+        }
+        .mc-watermark span {
+            font-size: 4.5rem;
+            font-weight: 800;
+            letter-spacing: 0.35rem;
+            color: #0c2a4d;
+            opacity: 0.04;
+            transform: rotate(-28deg);
+            white-space: nowrap;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Fixed Top Navigation Bar -->
+    <div class="mc-topbar">
+        <div class="mc-brand">
+            <img src="/static/images/satx_logo.png?v=2026.4" alt="SATX Logo" class="mc-logo">
+            <span class="mc-company">SATX</span>
+            <span style="color: rgba(255,255,255,0.35);">|</span>
+            <span class="mc-exam-title" title="{{ exam.title }}">{{ exam.title }}</span>
+        </div>
+
+        <div class="mc-timer-box" id="timerBox">
+            <i class="bi bi-clock"></i>
+            <span id="timerDisplay">--:--</span>
+        </div>
+
+        <div class="mc-nav-controls">
+            <button type="button" class="mc-ind-btn" id="topPrevBtn" onclick="prevQuestion()" title="Previous Question">
+                <i class="bi bi-chevron-left"></i>
+            </button>
+            <span class="mc-qnum-pill" id="topQNum">1</span>
+            <button type="button" class="mc-ind-btn" id="topNextIconBtn" onclick="nextQuestion()" title="Next Question">
+                <i class="bi bi-chevron-right"></i>
+            </button>
+            <button type="button" class="mc-ind-btn" onclick="goFullscreen()" title="Fullscreen">
+                <i class="bi bi-arrows-fullscreen"></i>
+            </button>
+            <button type="button" class="mc-btn-next" id="topNextBtn" onclick="nextQuestion()">
+                Next <i class="bi bi-arrow-right ms-1"></i>
+            </button>
+            <button type="button" class="mc-btn-submit" onclick="confirmSubmitExam()">
+                <i class="bi bi-check2-circle me-1"></i>Submit
+            </button>
+        </div>
+    </div>
+
+    <!-- Split Workspace -->
+    <div class="mc-workspace">
+        <!-- LEFT: Scrollable Uploaded Reference PDF -->
+        <div class="mc-pdf-pane">
+            <div class="mc-pane-header">
+                <span><i class="bi bi-file-earmark-pdf-fill text-danger me-2"></i>Reference Document (Scroll to Read)</span>
+                {% if reference_pdf_url %}
+                <a href="{{ reference_pdf_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary py-0 px-2">
+                    <i class="bi bi-box-arrow-up-right me-1"></i>Open PDF
+                </a>
+                {% endif %}
+            </div>
+            <div class="mc-pdf-scroll">
+                {% if reference_pdf_url %}
+                    <iframe src="{{ reference_pdf_url }}#toolbar=1&navpanes=0&scrollbar=1&view=FitH"
+                            class="mc-pdf-frame"
+                            title="Reference PDF Document">
+                    </iframe>
+                {% else %}
+                    <div class="d-flex flex-column align-items-center justify-content-center h-100 text-muted p-4 text-center">
+                        <i class="bi bi-file-earmark-pdf display-3 text-secondary mb-3"></i>
+                        <h5 class="fw-bold text-dark">No Reference PDF Attached</h5>
+                        <p class="small mb-0">Ask your trainer to upload a reference PDF for this MC MCQ (Medical Coding) examination.</p>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- RIGHT: MCQ-Style Fill-in-the-Blank Question & Answer Panel -->
+        <div class="mc-qa-pane">
+            <div class="mc-pane-header">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-primary" id="questionLabel">Question 1 of {{ questions_count }}</span>
+                    <span class="badge bg-light text-dark border" id="questionMarks">1 Mark</span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-success-subtle text-success border border-success-subtle" id="saveStatus">
+                        <i class="bi bi-cloud-check me-1"></i>Saved
+                    </span>
+                    <span class="badge bg-light text-secondary border" id="attemptedBadge">Attempted: 0/{{ questions_count }}</span>
+                </div>
+            </div>
+
+            <div class="mc-qa-body">
+                <div class="mb-4">
+                    <div class="text-uppercase small fw-bold text-primary mb-2">
+                        <i class="bi bi-file-earmark-medical me-1"></i>Analyze the PDF &amp; Answer
+                    </div>
+                    <div class="mc-q-text" id="questionText">Loading question...</div>
+                </div>
+
+                <div class="mt-4">
+                    <label for="answerInput" class="form-label fw-bold text-dark mb-2">
+                        Your Answer <span class="text-muted fw-normal small">(Fill in the blank)</span>
+                    </label>
+                    <input type="text"
+                           id="answerInput"
+                           class="form-control mc-answer-input"
+                           placeholder="Type your answer based on the PDF..."
+                           autocomplete="off"
+                           oninput="onAnswerInput()">
+                    <div class="d-flex justify-content-between align-items-center mt-2">
+                        <small class="text-muted"><i class="bi bi-info-circle me-1"></i>Your answer is auto-saved as you type.</small>
+                        <button type="button" class="btn btn-sm btn-link text-secondary text-decoration-none p-0" onclick="clearAnswer()">
+                            <i class="bi bi-eraser me-1"></i>Clear Answer
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mc-qa-footer">
+                <button type="button" class="btn btn-outline-secondary fw-semibold px-3" id="footerPrevBtn" onclick="prevQuestion()">
+                    <i class="bi bi-arrow-left me-1"></i>Previous
+                </button>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-primary fw-semibold px-4" id="footerNextBtn" onclick="nextQuestion()">
+                        Next <i class="bi bi-arrow-right ms-1"></i>
+                    </button>
+                    <button type="button" class="btn btn-success fw-bold px-4" onclick="confirmSubmitExam()">
+                        <i class="bi bi-check2-circle me-1"></i>Submit Exam
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="mc-watermark"><span>SATX EXAM</span></div>
+
+    {% if exam.is_proctored %}
+    <!-- Small Square Proctoring Camera -->
+    <video id="mcProcCam" autoplay playsinline muted style="position:fixed;bottom:14px;right:14px;width:90px;height:90px;border-radius:8px;border:2px solid #0c2a4d;object-fit:cover;transform:scaleX(-1);z-index:1040;box-shadow:0 4px 12px rgba(0,0,0,0.25);background:#000;"></video>
+
+    <!-- Prominent Warning Popup for Face Not Detected / Multiple People Detected -->
+    <div id="mcProctorPopup" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.72);z-index:100000;align-items:center;justify-content:center;">
+        <div style="background:#ffffff;border-radius:14px;padding:28px 32px;max-width:440px;width:92%;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,0.45);border-top:6px solid #dc2626;">
+            <div id="mcPopupIcon" style="font-size:3rem;line-height:1;margin-bottom:12px;">⚠️</div>
+            <h4 id="mcPopupTitle" style="color:#b91c1c;font-weight:800;margin-bottom:8px;">Please Focus on Camera!</h4>
+            <p id="mcPopupText" style="color:#334155;font-size:0.98rem;margin-bottom:18px;">Keep your face clearly visible in front of the camera.</p>
+            <button type="button" class="btn btn-danger fw-bold px-4" onclick="document.getElementById('mcProctorPopup').style.display='none'">I Understand</button>
+        </div>
+    </div>
+    {% endif %}
+
+    {{ questions_data|json_script:"mc-questions-data" }}
+
+    <script>
+        const QUESTIONS = JSON.parse(document.getElementById('mc-questions-data').textContent || '[]');
+        const SAVE_URL = "{% url 'save_answer' session.id %}";
+        const SUBMIT_URL = "{% url 'submit_exam' session.id %}";
+        const CSRF_TOKEN = "{{ csrf_token }}";
+
+        let currentIndex = 0;
+        let remainingSeconds = {{ remaining_seconds|default:0 }};
+        let isSubmitting = false;
+        let saveTimer = null;
+
+        const answersMap = {};
+        QUESTIONS.forEach(q => {
+            answersMap[q.id] = q.saved_theory_answer || '';
+        });
+
+        function updateAttemptedBadge() {
+            const count = QUESTIONS.filter(q => (answersMap[q.id] || '').trim().length > 0).length;
+            const badge = document.getElementById('attemptedBadge');
+            if (badge) badge.textContent = `Attempted: ${count}/${QUESTIONS.length}`;
+        }
+
+        function renderQuestion(idx) {
+            if (!QUESTIONS.length) {
+                document.getElementById('questionText').textContent = 'No questions assigned to this examination.';
+                return;
+            }
+            currentIndex = Math.max(0, Math.min(QUESTIONS.length - 1, idx));
+            const q = QUESTIONS[currentIndex];
+
+            document.getElementById('topQNum').textContent = currentIndex + 1;
+            document.getElementById('questionLabel').textContent = `Question ${currentIndex + 1} of ${QUESTIONS.length}`;
+            document.getElementById('questionMarks').textContent = `${q.marks} Mark${q.marks == 1 ? '' : 's'}`;
+            document.getElementById('questionText').textContent = q.text;
+            document.getElementById('answerInput').value = answersMap[q.id] || '';
+
+            const isFirst = (currentIndex === 0);
+            const isLast = (currentIndex === QUESTIONS.length - 1);
+            document.getElementById('topPrevBtn').disabled = isFirst;
+            document.getElementById('footerPrevBtn').disabled = isFirst;
+            document.getElementById('topNextIconBtn').disabled = isLast;
+            document.getElementById('footerNextBtn').disabled = isLast;
+            document.getElementById('topNextBtn').disabled = isLast;
+
+            updateAttemptedBadge();
+        }
+
+        function saveCurrentAnswer(immediate = false) {
+            const q = QUESTIONS[currentIndex];
+            if (!q) return;
+            const status = document.getElementById('saveStatus');
+            if (status) {
+                status.className = 'badge bg-warning-subtle text-dark border border-warning-subtle';
+                status.innerHTML = '<i class="bi bi-arrow-repeat me-1"></i>Saving...';
+            }
+
+            const doSave = () => fetch(SAVE_URL, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': CSRF_TOKEN,
+                },
+                body: JSON.stringify({
+                    question_id: q.id,
+                    theory_answer: answersMap[q.id] || '',
+                }),
+            })
+            .then(() => {
+                if (status) {
+                    status.className = 'badge bg-success-subtle text-success border border-success-subtle';
+                    status.innerHTML = '<i class="bi bi-cloud-check me-1"></i>Saved';
+                }
+            })
+            .catch(() => {
+                if (status) {
+                    status.className = 'badge bg-danger-subtle text-danger border border-danger-subtle';
+                    status.innerHTML = '<i class="bi bi-exclamation-circle me-1"></i>Retry';
+                }
+            });
+
+            if (immediate) {
+                clearTimeout(saveTimer);
+                return doSave();
+            }
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(doSave, 450);
+        }
+
+        function onAnswerInput() {
+            const q = QUESTIONS[currentIndex];
+            if (!q) return;
+            answersMap[q.id] = document.getElementById('answerInput').value;
+            updateAttemptedBadge();
+            saveCurrentAnswer(false);
+        }
+
+        function clearAnswer() {
+            const q = QUESTIONS[currentIndex];
+            if (!q) return;
+            answersMap[q.id] = '';
+            document.getElementById('answerInput').value = '';
+            updateAttemptedBadge();
+            saveCurrentAnswer(true);
+        }
+
+        function prevQuestion() {
+            if (currentIndex > 0) {
+                saveCurrentAnswer(true);
+                renderQuestion(currentIndex - 1);
+            }
+        }
+
+        function nextQuestion() {
+            if (currentIndex < QUESTIONS.length - 1) {
+                saveCurrentAnswer(true);
+                renderQuestion(currentIndex + 1);
+            }
+        }
+
+        function goFullscreen() {
+            const el = document.documentElement;
+            (el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen)?.call(el);
+        }
+
+        function confirmSubmitExam() {
+            if (isSubmitting) return;
+            const answered = QUESTIONS.filter(q => (answersMap[q.id] || '').trim().length > 0).length;
+            if (!confirm(`Submit examination?\n\nAttempted: ${answered} of ${QUESTIONS.length} questions.`)) {
+                return;
+            }
+            isSubmitting = true;
+            Promise.resolve(saveCurrentAnswer(true)).finally(() => {
+                window.location.href = SUBMIT_URL;
+            });
+        }
+
+        function updateTimer() {
+            const box = document.getElementById('timerBox');
+            const disp = document.getElementById('timerDisplay');
+            if (remainingSeconds <= 0) {
+                disp.textContent = '00:00';
+                if (!isSubmitting) {
+                    isSubmitting = true;
+                    window.location.href = SUBMIT_URL;
+                }
+                return;
+            }
+            const hrs = Math.floor(remainingSeconds / 3600);
+            const mins = Math.floor((remainingSeconds % 3600) / 60);
+            const secs = remainingSeconds % 60;
+            disp.textContent = hrs > 0
+                ? `${String(hrs).padStart(2,'0')}:${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}`
+                : `${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}`;
+
+            if (remainingSeconds <= 60) box.className = 'mc-timer-box critical';
+            else if (remainingSeconds <= 300) box.className = 'mc-timer-box warning';
+            else box.className = 'mc-timer-box';
+
+            remainingSeconds--;
+        }
+
+        renderQuestion(0);
+        updateTimer();
+        setInterval(updateTimer, 1000);
+
+        {% if exam.is_proctored %}
+        (function() {
+            const PROCTOR_URL = "{% url 'log_proctoring_event' %}";
+            const SESSION_ID = {{ session.id }};
+            const cam = document.getElementById('mcProcCam');
+            let lastWarn = 0, absentStreak = 0, multiStreak = 0;
+
+            function logProc(type, details) {
+                fetch(PROCTOR_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+                    body: JSON.stringify({ session_id: SESSION_ID, event_type: type, details })
+                }).catch(() => {});
+            }
+
+            function showPopup(type, msg) {
+                const pop = document.getElementById('mcProctorPopup');
+                if (pop) {
+                    document.getElementById('mcPopupIcon').textContent = (type === 'MULTIPLE_FACES') ? '👥' : '📷';
+                    document.getElementById('mcPopupTitle').textContent = (type === 'MULTIPLE_FACES') ? 'Multiple People Detected!' : 'Please Focus on Camera!';
+                    document.getElementById('mcPopupText').textContent = msg;
+                    pop.style.display = 'flex';
+                }
+                const now = Date.now();
+                if (now - lastWarn > 3000) {
+                    lastWarn = now;
+                    logProc(type, msg);
+                }
+            }
+
+            function hidePopup() {
+                const pop = document.getElementById('mcProctorPopup');
+                if (pop) pop.style.display = 'none';
+            }
+
+            if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+                navigator.mediaDevices.getUserMedia({ video: true })
+                    .then(stream => {
+                        cam.srcObject = stream;
+                        const cvs = document.createElement('canvas');
+                        cvs.width = 80; cvs.height = 60;
+                        const ctx = cvs.getContext('2d', { willReadFrequently: true });
+                        const detector = (typeof window.FaceDetector === 'function')
+                            ? new window.FaceDetector({ fastMode: true, maxDetectedFaces: 3 })
+                            : null;
+
+                        setInterval(async () => {
+                            if (isSubmitting || cam.readyState < 2 || cam.videoWidth === 0) return;
+                            if (detector) {
+                                try {
+                                    const faces = await detector.detect(cam);
+                                    if (faces.length === 1) {
+                                        absentStreak = 0; multiStreak = 0; hidePopup(); return;
+                                    } else if (faces.length > 1) {
+                                        absentStreak = 0; multiStreak++;
+                                        if (multiStreak >= 2) showPopup('MULTIPLE_FACES', 'Multiple people detected! Only one candidate is allowed in front of the camera.');
+                                        return;
+                                    } else {
+                                        absentStreak++; multiStreak = 0;
+                                        if (absentStreak >= 2) showPopup('FACE_ABSENT', 'Please focus on camera! Stay in front of your camera.');
+                                        return;
+                                    }
+                                } catch (e) {}
+                            }
+                            ctx.drawImage(cam, 0, 0, 80, 60);
+                            const d = ctx.getImageData(0, 0, 80, 60).data;
+                            let bright = 0, skin = 0, cTotal = 0;
+                            for (let y = 0; y < 60; y++) {
+                                for (let x = 0; x < 80; x++) {
+                                    const i = (y * 80 + x) * 4;
+                                    const r = d[i], g = d[i+1], b = d[i+2];
+                                    const lum = 0.299*r + 0.587*g + 0.114*b;
+                                    bright += lum;
+                                    if (x >= 12 && x <= 68 && y >= 3 && y <= 54) {
+                                        cTotal++;
+                                        const cb = 128 - 0.168736*r - 0.331264*g + 0.5*b;
+                                        const cr = 128 + 0.5*r - 0.418688*g - 0.081312*b;
+                                        if (lum > 28 && cb >= 70 && cb <= 135 && cr >= 125 && cr <= 185) skin++;
+                                    }
+                                }
+                            }
+                            if ((bright / 4800) < 12 || (cTotal > 0 ? skin / cTotal : 0) < 0.03) {
+                                absentStreak++;
+                                if (absentStreak >= 2) showPopup('FACE_ABSENT', 'Please focus on camera! Stay in front of your camera.');
+                            } else {
+                                absentStreak = 0; hidePopup();
+                            }
+                        }, 1000);
+                    })
+                    .catch(() => showPopup('WEBCAM_DISCONNECTED', 'Camera access blocked! Please enable your webcam.'));
+            }
+        })();
+        {% endif %}
+    </script>
+</body>
+</html>

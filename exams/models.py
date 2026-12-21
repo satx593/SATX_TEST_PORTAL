@@ -9,6 +9,7 @@ class Question(models.Model):
         ('MCQ_SINGLE', 'Single Correct MCQ'),
         ('MCQ_MULTI', 'Multiple Select MCQ'),
         ('THEORY', 'Theory Question'),
+        ('MC_MCQ', 'MC MCQ (Medical Coding)'),
         ('CODING', 'Coding Problem'),
         ('PRACTICAL', 'Practical Task'),
     )
@@ -126,6 +127,7 @@ class Exam(models.Model):
     EXAM_TYPES = (
         ('MCQ', 'MCQ Examination'),
         ('THEORY', 'Theory Examination'),
+        ('MC_MCQ', 'MC MCQ (Medical Coding)'),
         ('CODING', 'Coding Examination'),
         ('PRACTICAL', 'Practical Examination'),
     )
@@ -158,6 +160,12 @@ class Exam(models.Model):
     is_proctored = models.BooleanField(default=True)
     shuffle_questions = models.BooleanField(default=True)
     shuffle_options = models.BooleanField(default=False)
+    reference_pdf = models.FileField(
+        upload_to='exams/reference_pdfs/',
+        blank=True,
+        null=True,
+        help_text="Reference PDF displayed on the left side during MC MCQ (Medical Coding) exams"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     questions = models.ManyToManyField(Question, through='ExamQuestion', related_name='exams')
