@@ -1391,4 +1391,91 @@ def admin_ai_reevaluate_apply(request, result_id):
     return redirect('admin_ai_reevaluate', result_id=result.id)
 
 
+@login_required
+def admin_ai_reevaluate_all_theory(request):
+    """
+    Automatically re-evaluates all completed theory exam submissions (filtered by current leaderboard selection)
+    using Gemini AI + keywords as reference (case-insensitive), updating marks, percentages, pass status, and grades.
+    """
+    from decimal import Decimal
+    from django.db import transaction
+    from exams.models import ExamQuestion
+    from exams.ai_evaluator import evaluate_theory_answer
+
+    if request.method != 'POST':
+        return redirect('admin_leaderboard')
+
+    if not (request.user.role in ('ADMIN', 'SUPER_ADMIN', 'TRAINER') or request.user.is_superuser):
+        messages.error(request, "Permission denied.")
+        return redirect('dashboard_redirect')
+
+    results_qs, _, _, _, _ = _get_filtered_results(request)
+    updated_results = 0
+    updated_answers = 0
+
+    for result in results_qs:
+        if not result.session:
+            continue
+        eq_map = {
+            eq.question_id: eq
+            for eq in ExamQuestion.objects.filter(exam=result.exam).select_related('question')
+        }
+        answers = list(StudentAnswer.objects.filter(session=result.session).select_related('question'))
+        theory_answers = [a for a in answers if a.question.question_type == 'THEORY']
+        if not theory_answers:
+            continue
+
+        old_score = result.score
+        old_grade = result.grade or result.get_grade()
+
+        with transaction.atomic():
+            new_total = Decimal('0.00')
+            correct_count = 0
+            wrong_count = 0
+
+            for ans in answers:
+                q = ans.question
+                if q.question_type == 'THEORY':
+                    eq = eq_map.get(q.id)
+                    max_m = eq.marks if eq else (q.marks or 1)
+                    ai_eval = evaluate_theory_answer(
+                        question_text=q.question_text,
+                        reference_answer=q.explanation or '',
+                        keywords_str=q.keywords or '',
+                        student_answer=ans.theory_answer or '',
+                        max_marks=max_m,
+                    )
+                    ans.marks_obtained = ai_eval['marks']
+                    ans.is_evaluated = True
+                    ans.save()
+                    updated_answers += 1
+
+                m_val = Decimal(str(ans.marks_obtained or 0))
+                new_total += m_val
+                if m_val > 0:
+                    correct_count += 1
+                else:
+                    wrong_count += 1
+
+            result.score = new_total.quantize(Decimal('0.01'))
+            result.correct_answers = correct_count
+            result.wrong_answers = wrong_count
+            result.sync_pass_and_grade(save=False)
+
+            note = (
+                f"[Bulk AI Theory Re-Eval by {request.user.get_full_name() or request.user.username} on "
+                f"{timezone.now().strftime('%d %b %Y %H:%M')}] "
+                f"{old_score} ({old_grade}) -> {result.score} ({result.grade})"
+            )
+            result.trainer_feedback = f"{result.trainer_feedback}\n{note}" if result.trainer_feedback else note
+            result.save()
+            updated_results += 1
+
+    messages.success(
+        request,
+        f"AI re-evaluated {updated_answers} theory answer(s) across {updated_results} completed exam result(s). Marks & grades updated automatically."
+    )
+    return redirect('admin_leaderboard')
+
+
 

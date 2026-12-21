@@ -17,6 +17,12 @@
 
         <!-- Download & Print Actions -->
         <div class="d-flex flex-wrap gap-2">
+            <form method="POST" action="{% url 'admin_ai_reevaluate_all_theory' %}?course_id={{ selected_course_id|default:'' }}&exam_id={{ selected_exam_id|default:'' }}&batch_id={{ selected_batch_id|default:'' }}" class="d-inline" onsubmit="return confirm('Re-evaluate ALL completed theory answers matching the current filter using Gemini AI and update marks automatically?');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-warning text-dark fw-semibold shadow-sm" title="Re-evaluate all completed theory answers using AI & keywords">
+                    <i class="bi bi-stars me-1"></i>AI Re-Evaluate Theory Exams
+                </button>
+            </form>
             <a href="{% url 'admin_export_results_csv' %}?exam_id={{ selected_exam_id|default:'' }}&batch_id={{ selected_batch_id|default:'' }}&status={{ selected_status|default:'' }}&search={{ search_query|default:'' }}" 
                class="btn btn-outline-success shadow-sm" title="Export as Excel / CSV Spreadsheet">
                 <i class="bi bi-file-earmark-spreadsheet-fill me-1"></i>Download CSV Report

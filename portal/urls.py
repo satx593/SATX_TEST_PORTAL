@@ -18,4 +18,5 @@ urlpatterns = [
     path('admin/leaderboard/toggle-answers/<int:result_id>/', views.admin_toggle_answers_approval, name='admin_toggle_answers_approval'),
     path('admin/leaderboard/ai-reevaluate/<int:result_id>/', views.admin_ai_reevaluate, name='admin_ai_reevaluate'),
     path('admin/leaderboard/ai-reevaluate/<int:result_id>/apply/', views.admin_ai_reevaluate_apply, name='admin_ai_reevaluate_apply'),
+    path('admin/leaderboard/ai-reevaluate-all-theory/', views.admin_ai_reevaluate_all_theory, name='admin_ai_reevaluate_all_theory'),
 ]
