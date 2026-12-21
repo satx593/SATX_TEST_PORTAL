@@ -1367,6 +1367,28 @@ def run_code_api(request):
 
         elif language == 'java':
             import re as _re
+            def _find_java_tool(tool_name):
+                import shutil, glob
+                found = shutil.which(tool_name)
+                if found:
+                    return found
+                java_home = os.environ.get('JAVA_HOME')
+                if java_home:
+                    cand = os.path.join(java_home, 'bin', f'{tool_name}.exe' if os.name == 'nt' else tool_name)
+                    if os.path.exists(cand):
+                        return cand
+                for pattern in [
+                    rf'C:\Program Files\Java\jdk*\bin\{tool_name}.exe',
+                    rf'C:\Program Files\Common Files\Oracle\Java\javapath\{tool_name}.exe',
+                ]:
+                    matches = sorted(glob.glob(pattern), reverse=True)
+                    if matches:
+                        return matches[0]
+                return tool_name
+
+            javac_cmd = _find_java_tool('javac')
+            java_cmd = _find_java_tool('java')
+
             cls_match = _re.search(r'\bpublic\s+class\s+([A-Za-z_]\w*)', code)
             class_name = cls_match.group(1) if cls_match else 'Main'
             with tempfile.TemporaryDirectory() as tmpdir:
@@ -1376,7 +1398,7 @@ def run_code_api(request):
                 # Compile
                 try:
                     comp = subprocess.run(
-                        ['javac', java_file], capture_output=True, text=True, timeout=15
+                        [javac_cmd, java_file], capture_output=True, text=True, timeout=15
                     )
                 except FileNotFoundError:
                     return JsonResponse({'status': 'error', 'stdout': '', 'stderr': 'Java (javac) is not installed on this server. Please use Python.'})
@@ -1386,7 +1408,7 @@ def run_code_api(request):
                 if comp.returncode != 0:
                     return JsonResponse({'status': 'compile_error', 'stdout': '', 'stderr': comp.stderr})
 
-                stdout, stderr, exit_code = execute(['java', '-cp', tmpdir, class_name], cwd=tmpdir)
+                stdout, stderr, exit_code = execute([java_cmd, '-cp', tmpdir, class_name], cwd=tmpdir)
         else:
             return JsonResponse({'status': 'error', 'stderr': 'Unsupported language. Choose Python or Java.'})
 

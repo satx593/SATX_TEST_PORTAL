@@ -7,8 +7,10 @@
 {% block content %}
 <style>
     .satx-topbar {
-        position: sticky;
+        position: fixed;
         top: 0;
+        left: 0;
+        right: 0;
         z-index: 1030;
         background: #0c2a4d;
         color: #ffffff;
@@ -16,12 +18,17 @@
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
     }
     .satx-subbar {
-        position: sticky;
+        position: fixed;
         top: 56px;
+        left: 0;
+        right: 0;
         z-index: 1020;
         background: #ffffff;
         border-bottom: 1px solid #dbe2ea;
         padding: 8px 20px;
+    }
+    #examContainer {
+        padding-top: 112px;
     }
     .satx-qpill {
         min-width: 32px;
@@ -66,14 +73,59 @@
         line-height: 1.6;
         color: #1e293b;
     }
+    .satx-topbar .btn-outline-light {
+        color: #ffffff;
+        border-color: rgba(255, 255, 255, 0.35);
+        background: rgba(255, 255, 255, 0.08);
+    }
+    .satx-topbar .btn-outline-light:hover {
+        color: #0c2a4d;
+        background: #ffffff;
+        border-color: #ffffff;
+    }
+    .satx-topbar .btn-danger:hover {
+        background: #b91c1c;
+        border-color: #991b1b;
+        color: #ffffff;
+    }
+    .satx-subbar .btn-light {
+        color: #0f172a;
+        background: #f8fafc;
+        border-color: #cbd5e1;
+    }
+    .satx-subbar .btn-light:hover:not(:disabled) {
+        color: #ffffff;
+        background: #0c2a4d;
+        border-color: #0c2a4d;
+    }
+    .satx-subbar .btn-outline-primary {
+        color: #1d4ed8;
+        border-color: #1d4ed8;
+    }
+    .satx-subbar .btn-outline-primary:hover {
+        color: #ffffff;
+        background: #1d4ed8;
+        border-color: #1d4ed8;
+    }
+    .satx-qpill:hover {
+        background: #0c2a4d;
+        color: #ffffff;
+        border-color: #0c2a4d;
+    }
+    #markReviewBtn:hover {
+        background: #f59e0b;
+        border-color: #d97706;
+        color: #0f172a !important;
+    }
 </style>
 
 <div class="container-fluid px-0" id="examContainer">
     <!-- Fixed Sticky SATX Top Bar -->
     <div class="satx-topbar d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div class="d-flex align-items-center gap-3">
-            <span class="fw-bold fs-5 tracking-tight" style="letter-spacing: 0.5px;">
-                <i class="bi bi-shield-check text-info me-1"></i>SATX
+            <span class="fw-bold fs-5 tracking-tight d-inline-flex align-items-center gap-2" style="letter-spacing: 0.5px;">
+                <img src="/static/images/satx_logo.png?v=2026.4" alt="SATX Logo" style="height: 28px; width: auto; object-fit: contain; background: #ffffff; border-radius: 4px; padding: 2px;">
+                <span class="text-white">SATX</span>
             </span>
             <div class="vr bg-light opacity-25 d-none d-sm-block" style="height: 24px;"></div>
             <div class="small">
@@ -118,6 +170,7 @@
             <button type="button" class="btn btn-sm btn-light border" id="prevBtn" onclick="prevQuestion()" title="Previous Question">
                 <i class="bi bi-chevron-left"></i>
             </button>
+            <span class="satx-qpill active" id="currentQuestionPill">1</span>
             <button type="button" class="btn btn-sm btn-light border" onclick="nextQuestion()" title="Next Question">
                 <i class="bi bi-chevron-right"></i>
             </button>
@@ -199,6 +252,11 @@
                 </div>
             </div>
         </div>
+    </div>
+
+    <!-- SATX EXAM Watermark -->
+    <div style="position:fixed;inset:0;pointer-events:none;user-select:none;display:flex;align-items:center;justify-content:center;z-index:1010;overflow:hidden;">
+        <div style="font-size:5rem;font-weight:800;letter-spacing:0.35rem;color:#0c2a4d;opacity:0.045;transform:rotate(-28deg);white-space:nowrap;">SATX EXAM</div>
     </div>
 
     <!-- Small Square AI Proctoring Webcam (bottom-right) -->
@@ -580,6 +638,8 @@
         const q = questions[index];
 
         document.getElementById('questionNumberHeader').innerText = `Question ${index + 1} of ${questions.length}`;
+        const curPill = document.getElementById('currentQuestionPill');
+        if (curPill) curPill.innerText = index + 1;
         document.getElementById('questionMarksBadge').innerText = `${q.marks} Marks`;
         document.getElementById('questionTextDisplay').innerText = q.text;
 
