@@ -2,6 +2,8 @@
 
 {% block title %}Examination Room - {{ exam.title }}{% endblock %}
 
+{% block navbar %}{% endblock %}
+
 {% block content %}
 <style>
     .satx-topbar {
@@ -199,9 +201,9 @@
         </div>
     </div>
 
-    <!-- Hidden AI Proctoring Webcam (active in background, invisible to student) -->
+    <!-- Small Square AI Proctoring Webcam (bottom-right) -->
     <span id="proctorAlertMsg" class="d-none"></span>
-    <video id="proctorWebcam" autoplay playsinline muted style="position:fixed;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;"></video>
+    <video id="proctorWebcam" autoplay playsinline muted style="position:fixed;bottom:16px;right:16px;width:96px;height:96px;border-radius:8px;border:2px solid #0c2a4d;object-fit:cover;transform:scaleX(-1);z-index:1040;box-shadow:0 4px 12px rgba(0,0,0,0.25);background:#000;"></video>
 </div>
 
 <!-- 1. Fullscreen Required Modal (Overlay) -->
