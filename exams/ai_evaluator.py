@@ -360,8 +360,8 @@ def _evaluate_with_gemini(
     api_key: str,
 ) -> Optional[Dict[str, Any]]:
     """Evaluates answer using Google Gemini API with Google Search grounding & case-insensitive semantic grading."""
-    model = os.environ.get('GEMINI_MODEL', 'gemini-2.0-flash')
-    url = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}'
+    env_model = os.environ.get('GEMINI_MODEL', '').strip()
+    models_to_try = [m for m in [env_model, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'] if m]
 
     prompt = (
         "You are an experienced, fair, consistent university examiner grading a theory exam answer.\n"
@@ -399,41 +399,45 @@ def _evaluate_with_gemini(
         },
     ]
 
-    for payload in payloads:
-        try:
-            resp = requests.post(url, json=payload, timeout=25)
-            if resp.status_code != 200:
-                continue
-            data = resp.json()
-            candidate = data['candidates'][0]
-            raw_text = candidate['content']['parts'][0]['text'].strip()
-            json_match = re.search(r'\{[\s\S]*\}', raw_text)
-            if not json_match:
-                continue
-            parsed = json.loads(json_match.group(0))
-            marks = _round_marks(float(parsed.get('marks', 0)), max_marks)
+    for model in models_to_try:
+        url = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}'
+        for payload in payloads:
+            try:
+                resp = requests.post(url, json=payload, timeout=25)
+                if resp.status_code == 404:
+                    break  # Model unavailable, try next model
+                if resp.status_code != 200:
+                    continue
+                data = resp.json()
+                candidate = data['candidates'][0]
+                raw_text = candidate['content']['parts'][0]['text'].strip()
+                json_match = re.search(r'\{[\s\S]*\}', raw_text)
+                if not json_match:
+                    continue
+                parsed = json.loads(json_match.group(0))
+                marks = _round_marks(float(parsed.get('marks', 0)), max_marks)
 
-            sources = list(parsed.get('verification_sources') or [])
-            grounding = candidate.get('groundingMetadata') or {}
-            for chunk in (grounding.get('groundingChunks') or []):
-                web_uri = ((chunk.get('web') or {}).get('uri') or '').strip()
-                if web_uri and web_uri not in sources:
-                    sources.append(web_uri)
-            if not sources:
-                sources = _suggest_verification_sources(question_text, student_answer)
+                sources = list(parsed.get('verification_sources') or [])
+                grounding = candidate.get('groundingMetadata') or {}
+                for chunk in (grounding.get('groundingChunks') or []):
+                    web_uri = ((chunk.get('web') or {}).get('uri') or '').strip()
+                    if web_uri and web_uri not in sources:
+                        sources.append(web_uri)
+                if not sources:
+                    sources = _suggest_verification_sources(question_text, student_answer)
 
-            return {
-                'marks': marks,
-                'max_marks': Decimal(str(max_marks)).quantize(Decimal('0.01')),
-                'engine': 'gemini+google_search' if 'tools' in payload else 'gemini',
-                'feedback': str(parsed.get('feedback', '')).strip(),
-                'matched_concepts': list(parsed.get('matched_concepts') or []),
-                'missing_concepts': list(parsed.get('missing_concepts') or []),
-                'incorrect_concepts': list(parsed.get('incorrect_concepts') or []),
-                'verification_sources': sources[:5],
-            }
-        except Exception:
-            continue
+                return {
+                    'marks': marks,
+                    'max_marks': Decimal(str(max_marks)).quantize(Decimal('0.01')),
+                    'engine': f'{model}+google_search' if 'tools' in payload else model,
+                    'feedback': str(parsed.get('feedback', '')).strip(),
+                    'matched_concepts': list(parsed.get('matched_concepts') or []),
+                    'missing_concepts': list(parsed.get('missing_concepts') or []),
+                    'incorrect_concepts': list(parsed.get('incorrect_concepts') or []),
+                    'verification_sources': sources[:5],
+                }
+            except Exception:
+                continue
     return None
 
 
