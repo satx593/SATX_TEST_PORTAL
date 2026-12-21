@@ -376,21 +376,6 @@
 
     <div class="mc-watermark"><span>SATX EXAM</span></div>
 
-    {% if exam.is_proctored %}
-    <!-- Small Square Proctoring Camera -->
-    <video id="mcProcCam" autoplay playsinline muted style="position:fixed;bottom:14px;right:14px;width:90px;height:90px;border-radius:8px;border:2px solid #0c2a4d;object-fit:cover;transform:scaleX(-1);z-index:1040;box-shadow:0 4px 12px rgba(0,0,0,0.25);background:#000;"></video>
-
-    <!-- Prominent Warning Popup for Face Not Detected / Multiple People Detected -->
-    <div id="mcProctorPopup" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.72);z-index:100000;align-items:center;justify-content:center;">
-        <div style="background:#ffffff;border-radius:14px;padding:28px 32px;max-width:440px;width:92%;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,0.45);border-top:6px solid #dc2626;">
-            <div id="mcPopupIcon" style="font-size:3rem;line-height:1;margin-bottom:12px;">⚠️</div>
-            <h4 id="mcPopupTitle" style="color:#b91c1c;font-weight:800;margin-bottom:8px;">Please Focus on Camera!</h4>
-            <p id="mcPopupText" style="color:#334155;font-size:0.98rem;margin-bottom:18px;">Keep your face clearly visible in front of the camera.</p>
-            <button type="button" class="btn btn-danger fw-bold px-4" onclick="document.getElementById('mcProctorPopup').style.display='none'">I Understand</button>
-        </div>
-    </div>
-    {% endif %}
-
     {{ questions_data|json_script:"mc-questions-data" }}
 
     <script>
@@ -557,100 +542,6 @@
         renderQuestion(0);
         updateTimer();
         setInterval(updateTimer, 1000);
-
-        {% if exam.is_proctored %}
-        (function() {
-            const PROCTOR_URL = "{% url 'log_proctoring_event' %}";
-            const SESSION_ID = {{ session.id }};
-            const cam = document.getElementById('mcProcCam');
-            let lastWarn = 0, absentStreak = 0, multiStreak = 0;
-
-            function logProc(type, details) {
-                fetch(PROCTOR_URL, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
-                    body: JSON.stringify({ session_id: SESSION_ID, event_type: type, details })
-                }).catch(() => {});
-            }
-
-            function showPopup(type, msg) {
-                const pop = document.getElementById('mcProctorPopup');
-                if (pop) {
-                    document.getElementById('mcPopupIcon').textContent = (type === 'MULTIPLE_FACES') ? '👥' : '📷';
-                    document.getElementById('mcPopupTitle').textContent = (type === 'MULTIPLE_FACES') ? 'Multiple People Detected!' : 'Please Focus on Camera!';
-                    document.getElementById('mcPopupText').textContent = msg;
-                    pop.style.display = 'flex';
-                }
-                const now = Date.now();
-                if (now - lastWarn > 3000) {
-                    lastWarn = now;
-                    logProc(type, msg);
-                }
-            }
-
-            function hidePopup() {
-                const pop = document.getElementById('mcProctorPopup');
-                if (pop) pop.style.display = 'none';
-            }
-
-            if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-                navigator.mediaDevices.getUserMedia({ video: true })
-                    .then(stream => {
-                        cam.srcObject = stream;
-                        const cvs = document.createElement('canvas');
-                        cvs.width = 80; cvs.height = 60;
-                        const ctx = cvs.getContext('2d', { willReadFrequently: true });
-                        const detector = (typeof window.FaceDetector === 'function')
-                            ? new window.FaceDetector({ fastMode: true, maxDetectedFaces: 3 })
-                            : null;
-
-                        setInterval(async () => {
-                            if (isSubmitting || cam.readyState < 2 || cam.videoWidth === 0) return;
-                            if (detector) {
-                                try {
-                                    const faces = await detector.detect(cam);
-                                    if (faces.length === 1) {
-                                        absentStreak = 0; multiStreak = 0; hidePopup(); return;
-                                    } else if (faces.length > 1) {
-                                        absentStreak = 0; multiStreak++;
-                                        if (multiStreak >= 2) showPopup('MULTIPLE_FACES', 'Multiple people detected! Only one candidate is allowed in front of the camera.');
-                                        return;
-                                    } else {
-                                        absentStreak++; multiStreak = 0;
-                                        if (absentStreak >= 2) showPopup('FACE_ABSENT', 'Please focus on camera! Stay in front of your camera.');
-                                        return;
-                                    }
-                                } catch (e) {}
-                            }
-                            ctx.drawImage(cam, 0, 0, 80, 60);
-                            const d = ctx.getImageData(0, 0, 80, 60).data;
-                            let bright = 0, skin = 0, cTotal = 0;
-                            for (let y = 0; y < 60; y++) {
-                                for (let x = 0; x < 80; x++) {
-                                    const i = (y * 80 + x) * 4;
-                                    const r = d[i], g = d[i+1], b = d[i+2];
-                                    const lum = 0.299*r + 0.587*g + 0.114*b;
-                                    bright += lum;
-                                    if (x >= 12 && x <= 68 && y >= 3 && y <= 54) {
-                                        cTotal++;
-                                        const cb = 128 - 0.168736*r - 0.331264*g + 0.5*b;
-                                        const cr = 128 + 0.5*r - 0.418688*g - 0.081312*b;
-                                        if (lum > 28 && cb >= 70 && cb <= 135 && cr >= 125 && cr <= 185) skin++;
-                                    }
-                                }
-                            }
-                            if ((bright / 4800) < 12 || (cTotal > 0 ? skin / cTotal : 0) < 0.03) {
-                                absentStreak++;
-                                if (absentStreak >= 2) showPopup('FACE_ABSENT', 'Please focus on camera! Stay in front of your camera.');
-                            } else {
-                                absentStreak = 0; hidePopup();
-                            }
-                        }, 1000);
-                    })
-                    .catch(() => showPopup('WEBCAM_DISCONNECTED', 'Camera access blocked! Please enable your webcam.'));
-            }
-        })();
-        {% endif %}
     </script>
 </body>
 </html>

@@ -359,16 +359,6 @@ html, body { width: 100%; height: 100%; background: #f8fafc; color: #1e293b; fon
 </div>
 {% endif %}
 
-<!-- Prominent Warning Popup for Face Not Detected / Multiple People Detected -->
-<div id="codingProctorPopup" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.72);z-index:1000000;align-items:center;justify-content:center;">
-    <div style="background:#ffffff;border-radius:14px;padding:28px 32px;max-width:440px;width:92%;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,0.45);border-top:6px solid #dc2626;font-family:'Segoe UI',system-ui,sans-serif;">
-        <div id="codingPopupIcon" style="font-size:3rem;line-height:1;margin-bottom:12px;">⚠️</div>
-        <h4 id="codingPopupTitle" style="color:#b91c1c;font-weight:800;margin-bottom:8px;">Please Focus on Camera!</h4>
-        <p id="codingPopupText" style="color:#334155;font-size:0.98rem;margin-bottom:18px;">Keep your face clearly visible in front of the camera.</p>
-        <button type="button" style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:8px 24px;font-weight:700;cursor:pointer;" onclick="document.getElementById('codingProctorPopup').style.display='none'">I Understand</button>
-    </div>
-</div>
-
 <!-- ══ FULLSCREEN OVERLAY ══ -->
 <div id="fsOverlay">
     <div style="font-size:4rem;">⛶</div>
@@ -930,13 +920,6 @@ function showCamWarning(type, msg) {
     const now = Date.now();
     if (camDetail) camDetail.innerText = msg;
     if (camBanner) camBanner.style.display = 'block';
-    const pop = document.getElementById('codingProctorPopup');
-    if (pop) {
-        document.getElementById('codingPopupIcon').textContent = (type === 'MULTIPLE_FACES') ? '👥' : '📷';
-        document.getElementById('codingPopupTitle').textContent = (type === 'MULTIPLE_FACES') ? 'Multiple People Detected!' : 'Please Focus on Camera!';
-        document.getElementById('codingPopupText').textContent = msg;
-        pop.style.display = 'flex';
-    }
     if (now - lastCamWarn > 3000) {
         lastCamWarn = now;
         logProctoring(type, msg);
@@ -945,8 +928,6 @@ function showCamWarning(type, msg) {
 
 function hideCamWarning() {
     if (camBanner) camBanner.style.display = 'none';
-    const pop = document.getElementById('codingProctorPopup');
-    if (pop) pop.style.display = 'none';
 }
 
 if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
@@ -957,12 +938,9 @@ if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
             cvs.width = 80; cvs.height = 60;
             const ctx = cvs.getContext('2d', { willReadFrequently: true });
             let absentStreak = 0;
-            let multiStreak = 0;
-            const nativeDetector = (typeof window.FaceDetector === 'function')
-                ? new window.FaceDetector({ fastMode: true, maxDetectedFaces: 3 })
-                : null;
 
-            function runHeuristic() {
+            setInterval(() => {
+                if (isSubmitted || cam.readyState < 2 || cam.videoWidth === 0) return;
                 ctx.drawImage(cam, 0, 0, 80, 60);
                 const data = ctx.getImageData(0, 0, 80, 60).data;
                 let bright = 0, skin = 0, centerTotal = 0;
@@ -988,40 +966,13 @@ if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
 
                 if (avgBright < 12 || skinRatio < 0.03) {
                     absentStreak++;
-                    multiStreak = 0;
                     if (absentStreak >= 2) {
                         showCamWarning('FACE_ABSENT', 'Please focus on camera! Stay in front of your camera.');
                     }
                 } else {
                     absentStreak = 0;
-                    multiStreak = 0;
                     hideCamWarning();
                 }
-            }
-
-            setInterval(async () => {
-                if (isSubmitted || cam.readyState < 2 || cam.videoWidth === 0) return;
-                if (nativeDetector) {
-                    try {
-                        const faces = await nativeDetector.detect(cam);
-                        if (faces.length === 1) {
-                            absentStreak = 0; multiStreak = 0; hideCamWarning(); return;
-                        } else if (faces.length > 1) {
-                            absentStreak = 0; multiStreak++;
-                            if (multiStreak >= 2) {
-                                showCamWarning('MULTIPLE_FACES', 'Multiple people detected! Only one candidate is allowed in front of the camera.');
-                            }
-                            return;
-                        } else {
-                            absentStreak++; multiStreak = 0;
-                            if (absentStreak >= 2) {
-                                showCamWarning('FACE_ABSENT', 'Please focus on camera! Stay in front of your camera.');
-                            }
-                            return;
-                        }
-                    } catch (e) {}
-                }
-                runHeuristic();
             }, 1000);
         })
         .catch(() => {

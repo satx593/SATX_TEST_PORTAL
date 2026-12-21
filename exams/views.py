@@ -948,18 +948,12 @@ def create_exam(request):
 def live_monitoring(request):
     """Trainer view of active sessions and proctoring telemetry isolated by handled courses."""
     visible_courses = request.user.get_handled_courses()
-    completed_session_ids = Result.objects.filter(session_id__isnull=False).values_list('session_id', flat=True)
-    base_active = ExamSession.objects.filter(
-        is_submitted=False,
-        end_time__isnull=True,
-    ).exclude(id__in=completed_session_ids)
-
     if request.user.is_super_admin:
-        active_sessions = base_active.select_related('exam', 'exam__course', 'student')
+        active_sessions = ExamSession.objects.filter(is_submitted=False).select_related('exam', 'exam__course', 'student')
         proctoring_alerts = ProctoringEvent.objects.select_related('session__student', 'session__exam', 'session__exam__course').order_by('-timestamp')[:50]
     else:
-        active_sessions = base_active.filter(
-            exam__course__in=visible_courses
+        active_sessions = ExamSession.objects.filter(
+            is_submitted=False, exam__course__in=visible_courses
         ).select_related('exam', 'exam__course', 'student')
         proctoring_alerts = ProctoringEvent.objects.filter(
             session__exam__course__in=visible_courses

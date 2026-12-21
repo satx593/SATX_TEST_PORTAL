@@ -262,16 +262,6 @@
     <!-- Small Square AI Proctoring Webcam (bottom-right) -->
     <span id="proctorAlertMsg" class="d-none"></span>
     <video id="proctorWebcam" autoplay playsinline muted style="position:fixed;bottom:16px;right:16px;width:96px;height:96px;border-radius:8px;border:2px solid #0c2a4d;object-fit:cover;transform:scaleX(-1);z-index:1040;box-shadow:0 4px 12px rgba(0,0,0,0.25);background:#000;"></video>
-
-    <!-- Prominent Warning Popup for Face Not Detected / Multiple People Detected -->
-    <div id="proctorPopupModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.72);z-index:100000;align-items:center;justify-content:center;">
-        <div style="background:#ffffff;border-radius:14px;padding:28px 32px;max-width:440px;width:92%;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,0.45);border-top:6px solid #dc2626;">
-            <div id="proctorPopupIcon" style="font-size:3rem;line-height:1;margin-bottom:12px;">⚠️</div>
-            <h4 id="proctorPopupTitle" style="color:#b91c1c;font-weight:800;margin-bottom:8px;">Please Focus on Camera!</h4>
-            <p id="proctorPopupText" style="color:#334155;font-size:0.98rem;margin-bottom:18px;">Keep your face clearly visible in front of the camera.</p>
-            <button type="button" class="btn btn-danger fw-bold px-4" onclick="document.getElementById('proctorPopupModal').style.display='none'">I Understand</button>
-        </div>
-    </div>
 </div>
 
 <!-- 1. Fullscreen Required Modal (Overlay) -->
@@ -1299,16 +1289,6 @@
                 : '<i class="bi bi-exclamation-triangle-fill me-1 text-warning"></i>Please Focus on Camera!';
         }
         if (cameraBanner) cameraBanner.style.display = 'block';
-        const pop = document.getElementById('proctorPopupModal');
-        if (pop) {
-            const pIcon = document.getElementById('proctorPopupIcon');
-            const pTitle = document.getElementById('proctorPopupTitle');
-            const pText = document.getElementById('proctorPopupText');
-            if (pIcon) pIcon.textContent = (type === 'MULTIPLE_FACES') ? '👥' : '📷';
-            if (pTitle) pTitle.textContent = (type === 'MULTIPLE_FACES') ? 'Multiple People Detected!' : 'Please Focus on Camera!';
-            if (pText) pText.textContent = message;
-            pop.style.display = 'flex';
-        }
         if (proctorAlertMsg) {
             proctorAlertMsg.innerHTML = (type === 'MULTIPLE_FACES')
                 ? `<span class="text-danger fw-bold"><i class="bi bi-people-fill me-1"></i>Multiple People Detected!</span>`
@@ -1324,8 +1304,6 @@
 
     function hideCameraFocusWarning() {
         if (cameraBanner) cameraBanner.style.display = 'none';
-        const pop = document.getElementById('proctorPopupModal');
-        if (pop) pop.style.display = 'none';
         if (proctorAlertMsg && (!objectBanner || objectBanner.style.display === 'none')) {
             proctorAlertMsg.innerHTML = `<span class="text-success small"><i class="bi bi-check-circle-fill me-1"></i>Face detected &amp; focused</span>`;
         }
